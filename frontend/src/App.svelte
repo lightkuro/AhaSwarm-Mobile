@@ -38,7 +38,15 @@
     $effect(() => {
         document.documentElement.style.setProperty('--bf-fit', ui.settings.browserFit);
     });
-    $effect(() => { setTheme(ui.settings.theme); });
+    // the browser's status bar follows the top bar's colour in every theme
+    function syncThemeColor() {
+        const bar = document.querySelector('header.top');
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (bar && meta) {
+            meta.setAttribute('content', getComputedStyle(bar).backgroundColor);
+        }
+    }
+    $effect(() => { setTheme(ui.settings.theme).then(syncThemeColor); });
     $effect(() => applyContrastMode(ui.settings.contrast));
     $effect(() => setAccent(ui.settings.accents[ui.settings.theme] ?? ''));
 
@@ -195,7 +203,7 @@
     </main>
 </div>
 <ConfirmHost />
-<ToastContainer anchor={'[aria-label="Generate controls"] .ui-group-btns'} />
+<ToastContainer anchor={'[data-toast-anchor], [aria-label="Generate controls"] .ui-group-btns'} />
 
 <style>
     .app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100%; height: 100dvh; }

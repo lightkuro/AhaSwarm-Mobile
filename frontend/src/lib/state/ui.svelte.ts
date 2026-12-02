@@ -196,6 +196,7 @@ class UiState {
     paramsOpen = $state(false);
     batchOpen = $state(false);
     bottomOpen = $state(false);
+    promptSheet = $state(false);
     mobile = $state(typeof matchMedia === 'function' && matchMedia(MOBILE_MQ).matches);
     portrait = $state(typeof matchMedia === 'function' && matchMedia(PORTRAIT_MQ).matches);
     historyPath = $state<string | null>(null);
@@ -432,6 +433,8 @@ if (typeof matchMedia === 'function') {
         if (!mq.matches) {
             ui.paramsOpen = false;
             ui.batchOpen = false;
+            ui.bottomOpen = false;
+            ui.promptSheet = false;
         }
     });
     const pq = matchMedia(PORTRAIT_MQ);

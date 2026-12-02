@@ -75,13 +75,11 @@
                 {/if}
             {/if}
             {#if cur && !showPreview && !actionsAbove}<div class="over" style={ov}><ImageActions item={cur} /></div>{/if}
-            {#if !cur}
+            {#if !cur && !ui.mobile}
                 <div class="edit"><EditorButton icon /><CompareButton icon /></div>
             {/if}
             {#if !cur && !showPreview}
-                <EmptyState icon={LImage} title="Ready to generate" message="Select a model in the Models tab below, write a prompt and press Generate.">
-                    {#if ui.mobile}<p>Swipe right for Parameters, left for Output, or up to open the bottom drawer.</p>{/if}
-                </EmptyState>
+                <EmptyState icon={LImage} title="Ready to generate" message={ui.mobile ? 'Pick a model under Params, write a prompt below, then press Generate.' : 'Select a model in the Models tab below, write a prompt and press Generate.'} />
             {/if}
         </div>
         {#if cur && !showPreview}

@@ -2,6 +2,7 @@ import { execSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
+import type { AtRule, Plugin as PostcssPlugin, Rule } from 'postcss';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import legacy from '@vitejs/plugin-legacy';
 import tailwindcss from '@tailwindcss/vite';
@@ -83,7 +84,40 @@ function buildTime(): Plugin {
     };
 }
 
+// touch has no hover: a tapped element keeps :hover until the next tap, so hover styles only apply to a real pointer
+const HOVER_MQ = '(hover: hover) and (pointer: fine)';
+function hoverGate(): PostcssPlugin {
+    const gated = (rule: Rule) => {
+        for (let p = rule.parent; p; p = p.parent as typeof p) {
+            if (p.type === 'atrule' && (p as AtRule).name === 'media' && /hover\s*:\s*hover/.test((p as AtRule).params)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    return {
+        postcssPlugin: 'aha-hover-gate',
+        Rule(rule, { AtRule }) {
+            if (!rule.selector.includes(':hover') || gated(rule)) {
+                return;
+            }
+            const hover = rule.selectors.filter((s) => s.includes(':hover'));
+            const rest = rule.selectors.filter((s) => !s.includes(':hover'));
+            const media = new AtRule({ name: 'media', params: HOVER_MQ });
+            media.append(rule.clone({ selectors: hover }));
+            rule.after(media);
+            if (rest.length) {
+                rule.selectors = rest;
+            }
+            else {
+                rule.remove();
+            }
+        },
+    };
+}
+
 export default defineConfig(({ mode }) => ({
+    css: { postcss: { plugins: [hoverGate()] } },
     base: mode === 'development' ? '/Ahadev/' : './',
     resolve: {
         alias: {

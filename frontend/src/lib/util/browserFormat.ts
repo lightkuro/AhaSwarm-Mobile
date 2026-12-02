@@ -30,8 +30,9 @@ export function formatClass(f: string): string {
     const size = f.startsWith('Small') ? 'small' : f.startsWith('Big') ? 'big' : 'normal';
     return `bf bf-${kind} bf-${size}`;
 }
-export function labelFit(f: string): { width: number; lines: number } | null {
-    if (!f.includes('Thumbnails')) {
+// portrait thumbnails show one plain line, sized by css
+export function labelFit(f: string, portrait = false): { width: number; lines: number } | null {
+    if (portrait || !f.includes('Thumbnails')) {
         return null;
     }
     const small = f.startsWith('Small');
@@ -49,7 +50,7 @@ export function formatLayout(f: string, portrait = false): { columns: { min: num
     if (f.includes('Thumbnails')) {
         if (portrait) {
             const cols = size === 0 ? 4 : size === 2 ? 2 : 3;
-            return { columns: cols, rowHeight: 120, rowExtra: size === 0 ? 20 : 36, gap: 8, colGap: 8 };
+            return { columns: cols, rowHeight: 120, rowExtra: 20, gap: 8, colGap: 8 };
         }
         const w = [80, 120, 200][size];
         // square image + name under it (one 16px line for small, two otherwise, with a 4px margin)

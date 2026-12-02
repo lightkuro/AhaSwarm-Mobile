@@ -5,11 +5,14 @@
     import { presetState } from '../../lib/state/presets.svelte';
     import { ui } from '../../lib/state/ui.svelte';
     import PromptBox from '../generate/PromptBox.svelte';
+    import ModelBar from '../generate/ModelBar.svelte';
     import { promptDock } from '../../lib/state/promptdock.svelte';
     import { Toggle, Button, TextInput, EmptyState } from '../ui';
 
     const tree = $derived(paramState.loaded ? paramState.tree(ui.settings.showAdvanced) : null);
     const empty = $derived(!!tree && tree.params.length === 0 && tree.children.length === 0);
+    // one PromptBox at a time: the mobile prompt sheet borrows it while open
+    const promptHere = $derived(!ui.promptSheet);
 </script>
 
 <div class="panel" class:slim={ui.mobile}>
@@ -30,7 +33,8 @@
         </div>
     </div>
     <div class="scroll" class:pinned={promptDock.pinned}>
-        {#if !promptDock.pinned}<PromptBox />{/if}
+        {#if ui.mobile}<ModelBar rail />{/if}
+        {#if promptHere && !promptDock.pinned}<PromptBox />{/if}
         <div class="params ui-dense">
         {#if !tree}
             <ParamSkeleton />
@@ -40,7 +44,7 @@
             <ParamTree node={tree} />
         {/if}
         </div>
-        {#if promptDock.pinned}<PromptBox />{/if}
+        {#if promptHere && promptDock.pinned}<PromptBox />{/if}
     </div>
 </div>
 

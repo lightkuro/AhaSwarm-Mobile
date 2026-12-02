@@ -105,7 +105,7 @@ Things the code relies on that aren't obvious from reading it.
 - `paramState.applyComfy` stores the active workflow under classic's `last_comfy_workflow_input` key.
 
 **Mobile**
-- At `max-width: 768px`, `ui.mobile` is true and the Generate page uses full-screen Parameters/Output panels, mid-area swipes, and a collapsible bottom drawer instead of the desktop splitters. Panels follow the finger, then snap on fling or a short drag. The drawer keeps the last tab (and at most one previous tab) mounted, and Parameters is prewarmed on idle. Details are in [mobile.md](mobile.md).
+- At `max-width: 768px`, `ui.mobile` is true and the Generate page (`MobileGenerate.svelte`) is one content area over a fixed dock with the prompt, Generate and a tab bar, instead of the desktop splitters. Parameters and Output are full-screen panels that also follow a sideways swipe; the browsers are tabs. The current browser tab (and at most one previous tab) stays mounted, and Parameters is prewarmed on idle. Details are in [mobile.md](mobile.md).
 
 **Requests**
 - `request` in `client.ts` coalesces overlapping identical reads for the routes in `DEDUPE`. Status polling backs
