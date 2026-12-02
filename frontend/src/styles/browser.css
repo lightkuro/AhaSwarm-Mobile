@@ -10,6 +10,8 @@
     .bf-thumbs { grid-template-columns: repeat(3, minmax(0, 1fr)); --bf-thumb: 100%; justify-content: stretch; }
     .bf-thumbs.bf-small { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     .bf-thumbs.bf-big { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .bf-thumbs .fname, .bf-thumbs.bf-small .fname { font-size: 12px; }
+    .bf-thumbs .ft { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
 .bf-cards { grid-template-columns: repeat(auto-fill, minmax(var(--bf-card), 1fr)); justify-content: stretch; --bf-card: 480px; --bf-h: 160px; }

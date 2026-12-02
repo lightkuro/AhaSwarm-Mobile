@@ -20,6 +20,7 @@
     import { cleanModelName, paramState } from '../../lib/state/params.svelte';
     import { modelPreviewSrc, selectModel } from '../../lib/state/models';
     import { ui } from '../../lib/state/ui.svelte';
+    import FilterMore from '../browser/FilterMore.svelte';
     import { presetState } from '../../lib/state/presets.svelte';
     import { untrack } from 'svelte';
     import { Badge, Button, Dropdown, EmptyState, IconButton, Menu, NumberInput, Splitter, Tabs, Tree, VirtualGrid, TextInput, Toggle, CopyChip, type MenuItem, type TreeItem } from '../ui';
@@ -318,10 +319,12 @@
                 <div class="grow">
                     <TextInput type="search" placeholder={subtype === 'Wildcards' ? 'Search name or contents…' : 'Search name, title, author, tags…'} aria-label={subtype === 'Wildcards' ? 'Search wildcards' : 'Search models'} bind:value={search} />
                 </div>
-                {#if !ui.settings.hideFolderDepth}<span class="lbl">Depth</span><div class="num"><NumberInput ariaLabel="Folder depth" min={1} max={DEPTH_MAX} bind:value={depth} /></div>{/if}
-                <div class="sel"><Dropdown ariaLabel="Sort by" options={[{ value: 'Name', label: 'Name' }, { value: 'DateCreated', label: 'Newest created' }, { value: 'DateModified', label: 'Newest modified' }]} bind:value={sortBy} /></div>
-                <div class="sel"><Dropdown ariaLabel="Display format" options={formatOptions(ui.portrait)} value={viewFormat} onchange={setFormat} /></div>
-                <Toggle label="Reverse" bind:checked={sortReverse} />
+                <FilterMore>
+                    {#if !ui.settings.hideFolderDepth}<span class="lbl">Depth</span><div class="num"><NumberInput ariaLabel="Folder depth" min={1} max={DEPTH_MAX} bind:value={depth} /></div>{/if}
+                    <div class="sel"><Dropdown ariaLabel="Sort by" options={[{ value: 'Name', label: 'Name' }, { value: 'DateCreated', label: 'Newest created' }, { value: 'DateModified', label: 'Newest modified' }]} bind:value={sortBy} /></div>
+                    <div class="sel"><Dropdown ariaLabel="Display format" options={formatOptions(ui.portrait)} value={viewFormat} onchange={setFormat} /></div>
+                    <Toggle label="Reverse" bind:checked={sortReverse} />
+                </FilterMore>
                 <Button onclick={async () => { await api.triggerRefresh(); await reloadAll(); }}>Refresh</Button>
                 {#if subtype === 'VAE'}<Button onclick={() => paramState.set('vae', 'Automatic')}>Automatic VAE</Button>{/if}
                 {#if canEditWc}<Button icon={LPlus} onclick={() => (wcEdit = { name: folder ? `${folder}/` : '', raw: '' })}>Create</Button>{/if}
@@ -341,7 +344,7 @@
                 <VirtualGrid items={ordered} key={(m: ModelInfo) => m.name} {...layout} class={formatClass(viewFormat)} label={subtype}>
                     {#snippet item(m: ModelInfo)}
                         {@const wc = subtype === 'Wildcards'}
-                        <BrowserCard labelFit={labelFit(viewFormat)} src={modelPreviewSrc(m.preview_image || m.image)} placeholder="No preview"
+                        <BrowserCard labelFit={labelFit(viewFormat, ui.portrait)} src={modelPreviewSrc(m.preview_image || m.image)} placeholder="No preview"
                             title={wc ? (m.name.split('/').pop() ?? m.name) : (m.title || clean(m.name.split('/').pop() ?? m.name))}
                             subtitle={wc ? (m.name.includes('/') ? m.name.slice(0, m.name.lastIndexOf('/')) : '') : (m.author ? `by ${m.author}` : '')}
                             facts={isCards && !wc ? modelFacts(m, subtype, viewFormat.startsWith('Small') ? 'small' : 'card') : []}
@@ -433,5 +436,11 @@
         .grow { flex: 0 0 8.5rem; min-width: 8.5rem; max-width: none; }
         .sel { width: auto; flex: 0 0 7.5rem; min-width: 7.5rem; }
         .num { width: auto; flex: 0 0 4.75rem; min-width: 4.75rem; }
+    }
+    @media (max-width: 768px) {
+        .filters { flex-wrap: wrap; overflow: visible; }
+        .filters-main { flex: 1 1 100%; width: auto; flex-wrap: wrap; }
+        .grow { flex: 1 1 0; min-width: 0; }
+        .sel { flex: 1 1 7.5rem; }
     }
 </style>

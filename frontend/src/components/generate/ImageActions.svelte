@@ -39,7 +39,7 @@
 
 <div class="ui-dense acts" class:rail role="toolbar" aria-label="Image actions">
     <EditorButton src={cur.src} {ondone} />
-    {#if !isData && hasPermission('user_star_images')}<Button variant={isStarred ? 'primary' : 'default'} icon={LStar} fill={isStarred ? 'currentColor' : 'none'} onclick={star}>{isStarred ? 'Starred' : 'Star'}</Button>{/if}
+    {#if !isData && hasPermission('user_star_images')}<Button variant={isStarred ? 'primary' : 'default'} icon={LStar} iconOnly={rail} aria-label={rail ? (isStarred ? 'Starred' : 'Star') : undefined} fill={isStarred ? 'currentColor' : 'none'} onclick={star}>{#if !rail}{isStarred ? 'Starred' : 'Star'}{/if}</Button>{/if}
     <Button onclick={() => { reuseParams(cur.metadata); ondone?.(); }}>Reuse Parameters</Button>
     <Menu items={moreItems} label="More image actions">
         {#snippet trigger(p)}<Button {...p}>More <Icon icon={ChevronDown} /></Button>{/snippet}
@@ -48,8 +48,8 @@
 
 <style>
     .acts { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-    .acts.rail { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; touch-action: pan-x; }
-    .acts.rail > :global(*) { flex: none; }
+    .acts.rail > :global(*) { flex: 1 1 auto; display: flex; }
+    .acts.rail :global(.ctl) { flex: 1 1 auto; padding: 0 var(--space-3); font-size: var(--text-ui); }
     .acts :global(.ctl:not(.ctl-strong)) { box-shadow: var(--shadow-float); }
     .acts :global(.ui-group-btns .ctl) { box-shadow: none; }
 </style>

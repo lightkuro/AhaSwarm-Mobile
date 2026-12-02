@@ -1,6 +1,6 @@
 <script lang="ts">
     import type { Snippet } from 'svelte';
-    import { FitTitle, GalleryCard, KeyValueList, scrollHint, type KeyValue } from '../ui';
+    import { FitTitle, GalleryCard, KeyValueList, longPress, scrollHint, type KeyValue } from '../ui';
 
     let {
         src,
@@ -22,6 +22,7 @@
         oncheck,
         ontileclick,
         oncontextmenu,
+        onlongpress,
         ontitleclick,
         overlay,
         extra,
@@ -48,6 +49,8 @@
         oncheck?: (checked: boolean, e: MouseEvent) => void;
         ontileclick?: (e: MouseEvent) => void;
         oncontextmenu?: (e: MouseEvent) => void;
+        // touch: iOS never fires contextmenu, so a hold opens the same menu
+        onlongpress?: (x: number, y: number) => void;
         ontitleclick?: (e: MouseEvent) => void;
         overlay?: Snippet;
         extra?: Snippet;
@@ -56,10 +59,16 @@
         detail?: Snippet;
         placeholder?: string;
     } = $props();
+
+    function hold(node: HTMLElement) {
+        if (onlongpress) {
+            return longPress(node, { onlong: (x, y) => onlongpress?.(x, y) });
+        }
+    }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (list rows: a pointer shortcut, the card button is the keyboard target) -->
-<div class="tile" role="group" aria-label={title} onclick={ontileclick} {oncontextmenu}>
+<div class="tile" role="group" aria-label={title} onclick={ontileclick} {oncontextmenu} use:hold>
     <GalleryCard {src} {alt} {fit} {placeholder} cache {selected} {selectable} {selecting} {checked} {onclick} {oncheck} />
     {#snippet name()}{#if labelFit}<FitTitle text={label} width={labelFit.width} lines={labelFit.lines} sizes={labelFit.lines > 1 ? [12, 11, 10] : [11, 10]} />{:else}{label}{/if}{/snippet}
     {#if ontitleclick}<button type="button" class="fname tbtn" onclick={ontitleclick}><span class="ft">{@render name()}</span></button>

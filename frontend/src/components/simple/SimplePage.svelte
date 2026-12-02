@@ -11,6 +11,7 @@
     import { playCompletionSound } from '../../lib/state/gen.svelte';
     import { resolveUrl } from '../../lib/api/client';
     import { ui } from '../../lib/state/ui.svelte';
+    import FilterMore from '../browser/FilterMore.svelte';
     import { formatOptions, coerceFormat, formatClass, labelFit, loadFormat, saveFormat } from '../../lib/util/browserFormat';
     import ParamInput from '../params/ParamInput.svelte';
     import { AudioPlayer, Button, Dropdown, EmptyState, GalleryCard, VideoPlayer, IconButton, ParamGroup, ProgressPair, Skeleton, TextInput, Toggle } from '../ui';
@@ -140,8 +141,10 @@
         <div class="browse">
             <div class="bar ui-dense">
                 <div class="search"><TextInput type="search" aria-label="Search workflows" placeholder="Search workflows…" bind:value={search} /></div>
-                {#if folders.length}<div class="sel"><Dropdown ariaLabel="Folder" options={[{ value: '', label: 'All folders' }, ...folders.map(f => ({ value: f, label: f }))]} bind:value={folder} /></div>{/if}
-                <div class="sel"><Dropdown ariaLabel="Display format" options={formatOptions(ui.portrait)} value={viewFormat} onchange={(v: string) => { format = v as any; saveFormat('simple', v); }} /></div>
+                <FilterMore>
+                    {#if folders.length}<div class="sel"><Dropdown ariaLabel="Folder" options={[{ value: '', label: 'All folders' }, ...folders.map(f => ({ value: f, label: f }))]} bind:value={folder} /></div>{/if}
+                    <div class="sel"><Dropdown ariaLabel="Display format" options={formatOptions(ui.portrait)} value={viewFormat} onchange={(v: string) => { format = v as any; saveFormat('simple', v); }} /></div>
+                </FilterMore>
             </div>
             {#if loading}<BrowserSkeleton format={viewFormat} label="Loading workflows" />
             {:else if err}<EmptyState icon={LWorkflow} title="Couldn't load workflows" message={err} />
@@ -150,7 +153,7 @@
                 <div class={formatClass(viewFormat)}>
                     {#each shown as w (w.name)}
                         {@const slash = w.name.lastIndexOf('/')}
-                        <BrowserCard labelFit={labelFit(viewFormat)} src={w.image ? resolveUrl(w.image) : ''} title={slash >= 0 ? w.name.slice(slash + 1) : w.name}
+                        <BrowserCard labelFit={labelFit(viewFormat, ui.portrait)} src={w.image ? resolveUrl(w.image) : ''} title={slash >= 0 ? w.name.slice(slash + 1) : w.name}
                             label={w.name} subtitle={slash >= 0 ? w.name.slice(0, slash) : ''} description={w.description ?? ''}
                             onclick={() => open(w)}
                             ontileclick={(e: MouseEvent) => { if (!(e.target as HTMLElement).closest('button, .desc')) open(w); }} />
@@ -214,6 +217,9 @@
         .bar { display: flex; flex-wrap: nowrap; gap: var(--space-1); overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
         .search { flex: 0 0 8.5rem; width: auto; min-width: 8.5rem; }
         .sel { flex: 0 0 7.5rem; width: auto; min-width: 7.5rem; }
+        .bar { flex-wrap: wrap; overflow: visible; }
+        .search { flex: 1 1 0; min-width: 0; }
+        .sel { flex: 1 1 7.5rem; }
     }
     .run { flex: 1; min-height: 0; display: flex; }
     .inputs { flex: 0 0 380px; min-width: 0; display: flex; flex-direction: column; background: var(--param-panel-bg); padding: var(--param-gutter) 0 var(--param-gutter); gap: var(--space-1); container: params / inline-size; }

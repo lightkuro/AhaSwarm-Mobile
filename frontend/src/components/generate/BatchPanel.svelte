@@ -8,7 +8,7 @@
     import { mediaType } from '../../lib/util/metadata';
     import { ui } from '../../lib/state/ui.svelte';
     import { imageMenuItems } from '../../lib/state/imageMenu';
-    import { GalleryCard, IconButton, Menu, Popover, Slider, SwitchRow, Toolbar, type MenuItem } from '../ui';
+    import { Button, GalleryCard, IconButton, Menu, Popover, Slider, SwitchRow, Toolbar, type MenuItem } from '../ui';
 
     const opts = $derived(batchSettings.values);
     type Pending = { slot: Slot; ratio?: string };
@@ -59,6 +59,12 @@
         gen.outputs = [];
         gen.clearQueueHistory();
     }
+    // phone: a slip of the thumb should not empty the list
+    async function askClear() {
+        if (await ui.ask('Clear the Output list?', 'This only empties this list. The images stay in History.', { confirmLabel: 'Clear list' })) {
+            clear();
+        }
+    }
 </script>
 
 {#snippet output(o: OutputImage)}
@@ -76,6 +82,7 @@
 <aside class="batch" data-img-nav aria-label="Current batch" style:--batch-row="{batchSettings.imageSize}px">
     <Toolbar label="Current batch">
         <h3 class="title text-small font-normal text-ink-3 uppercase">Output</h3>
+        {#if ui.mobile}<Button icon={LEraser} disabled={!gen.outputs.length && !gen.jobs.length} onclick={askClear}>Clear list</Button>{/if}
         <span class="spacer"></span>
         <Popover bind:open={settingsOpen} title="Output options" label="Output options" compact>
             {#snippet trigger(p)}<IconButton {...p} icon={LSettings} label="Output options" pressed={settingsOpen} />{/snippet}
@@ -90,7 +97,7 @@
             </div>
         </Popover>
         <!-- classic clear_batch_button: clears without asking -->
-        <IconButton variant="danger" icon={LEraser} label="Clear batch" disabled={!gen.outputs.length && !gen.jobs.length} onclick={clear} />
+        {#if !ui.mobile}<IconButton variant="danger" icon={LEraser} label="Clear batch" disabled={!gen.outputs.length && !gen.jobs.length} onclick={clear} />{/if}
     </Toolbar>
     <div class="list">
         {#if empty}

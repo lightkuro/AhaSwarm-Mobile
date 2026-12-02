@@ -1,7 +1,7 @@
 <script lang="ts">
     import { untrack } from 'svelte';
     import LMenu from '@lucide/svelte/icons/menu';
-    import LUndo2 from '@lucide/svelte/icons/undo-2';
+    import LArrowLeft from '@lucide/svelte/icons/arrow-left';
     import LExternalLink from '@lucide/svelte/icons/external-link';
     import { ui, type Page } from '../../lib/state/ui.svelte';
     import { gen } from '../../lib/state/gen.svelte';
@@ -139,7 +139,7 @@
         <span class="brand inline-flex h-8 shrink-0 items-center font-semibold tracking-tight">Aha<span class="font-normal text-ink-3">Swarm</span></span>
     {:else}
     {#if ui.mobile}
-        <IconButton class="back" icon={LUndo2} label="Back to Generate" disabled={ui.page === 'generate'} onclick={() => { if (ui.page !== 'generate') ui.go('generate'); }} />
+        {#if ui.page !== 'generate'}<IconButton icon={LArrowLeft} label="Back to Generate" onclick={() => ui.go('generate')} />{/if}
         <Menu bind:open={navOpen} items={pageMenu} label="Pages" dense holdOpen>
             {#snippet trigger(p)}<IconButton {...p} icon={LMenu} label="Pages" pressed={navOpen} />{/snippet}
         </Menu>
@@ -202,9 +202,5 @@
         .queue-pop { width: auto; max-width: none; flex: 1; min-height: 0; max-height: none; overflow-x: hidden; overflow-y: auto; }
         .brand { margin-left: var(--space-3); }
         .brand-only .brand { margin-left: 0; }
-        .top :global(.back:disabled),
-        .top :global(.back[aria-disabled='true']) { background: var(--color-control); color: var(--color-ink-3); opacity: 1; }
-        .top :global(.back:disabled > *),
-        .top :global(.back[aria-disabled='true'] > *) { opacity: 1; color: var(--color-ink-3); }
     }
 </style>

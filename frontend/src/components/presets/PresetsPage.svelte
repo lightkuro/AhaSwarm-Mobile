@@ -17,6 +17,7 @@
     import { paramState } from '../../lib/state/params.svelte';
     import { gen } from '../../lib/state/gen.svelte';
     import { ui } from '../../lib/state/ui.svelte';
+    import FilterMore from '../browser/FilterMore.svelte';
     import { presetState } from '../../lib/state/presets.svelte';
     import LCheckP from '@lucide/svelte/icons/check';
     import { Badge, Button, Dropdown, EmptyState, FileInput, IconButton, Modal, SegmentedControl, VirtualGrid, TextInput, Textarea, Toggle, copyText, type KeyValue } from '../ui';
@@ -318,12 +319,14 @@
     <div class="top">
         <div class="grow"><TextInput type="search" placeholder="Search presets…" aria-label="Search presets" bind:value={search} /></div>
         {#if canManage}<Button variant="primary" icon={LPlus} onclick={() => openCreate()}>Create New</Button>{/if}
-        {#if canManage}<Button icon={LUpload} onclick={openImport}>Import</Button>{/if}
-        <Button icon={LDownload} onclick={() => openExport()}>Export All</Button>
-        <Button disabled={!presetState.current.length} onclick={() => ui.toast(`Applied ${presetState.applyAll()} preset params.`, 'success')}>Apply</Button>
-        <Button variant="danger" icon={LEraserP} disabled={!presetState.current.length} onclick={() => presetState.clear()}>Clear current</Button>
-        <Button icon={LRefreshP} onclick={load}>Refresh</Button>
-        <div class="sel"><Dropdown ariaLabel="Display format" options={formatOptions(ui.portrait)} value={viewFormat} onchange={setFormat} /></div>
+        <FilterMore label="more preset actions">
+            {#if canManage}<Button icon={LUpload} onclick={openImport}>Import</Button>{/if}
+            <Button icon={LDownload} onclick={() => openExport()}>Export All</Button>
+            <Button disabled={!presetState.current.length} onclick={() => ui.toast(`Applied ${presetState.applyAll()} preset params.`, 'success')}>Apply</Button>
+            <Button variant="danger" icon={LEraserP} disabled={!presetState.current.length} onclick={() => presetState.clear()}>Clear current</Button>
+            <Button icon={LRefreshP} onclick={load}>Refresh</Button>
+            <div class="sel"><Dropdown ariaLabel="Display format" options={formatOptions(ui.portrait)} value={viewFormat} onchange={setFormat} /></div>
+        </FilterMore>
     </div>
     <div class="list">
         {#if loading}
@@ -338,7 +341,7 @@
             <p>Click a preset to add or remove it from the current presets. Current presets are applied at generate time.</p>
             <VirtualGrid items={shown} key={(p: Preset) => p.title} {...layout} class={formatClass(viewFormat)} label="Presets">
                 {#snippet item(p: Preset)}
-                    <BrowserCard labelFit={labelFit(viewFormat)} src={resolveUrl(p.preview_image)} title={p.title} subtitle={p.author ? `by ${p.author}` : ''}
+                    <BrowserCard labelFit={labelFit(viewFormat, ui.portrait)} src={resolveUrl(p.preview_image)} title={p.title} subtitle={p.author ? `by ${p.author}` : ''}
                         facts={isCards ? presetFacts(p) : []} description={p.description} cols={[p.description, paramSummary(p)]}
                         selected={presetState.isCurrent(p.title)} onclick={() => presetState.toggle(p.title)}
                         ontileclick={(e: MouseEvent) => { if (isListFormat(viewFormat) && !(e.target as HTMLElement).closest('button, a, .desc')) presetState.toggle(p.title); }}>
@@ -443,5 +446,10 @@
         .top > :global(.ctl) { flex: none; }
         .grow { flex: 0 0 8.5rem; min-width: 8.5rem; max-width: none; }
         .sel { flex: 0 0 7.5rem; min-width: 7.5rem; }
+    }
+    @media (max-width: 768px) {
+        .top { flex-wrap: wrap; overflow: visible; }
+        .grow { flex: 1 1 0; min-width: 0; }
+        .sel { flex: 1 1 7.5rem; }
     }
 </style>

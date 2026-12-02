@@ -30,6 +30,7 @@
     import { Breadcrumb, Button, Dropdown, EmptyState, IconButton, LoadMore, Menu, VirtualGrid, NumberInput, Splitter, TextInput, Toggle, Toolbar, Tree, type KeyValue, type MenuItem, type TreeItem } from '../ui';
     import { swipe } from '../../lib/util/swipe';
     import { typingIn } from '../../lib/util/keys';
+    import FilterMore from '../browser/FilterMore.svelte';
     import BrowserCard from '../browser/BrowserCard.svelte';
     import BrowserSkeleton from '../browser/BrowserSkeleton.svelte';
 
@@ -370,6 +371,11 @@
     let ctxMenu: ReturnType<typeof Menu> | undefined = $state();
     let ctxFile = $state<HistoryFile | null>(null);
     let ctxIndex = -1;
+    function openCtx(f: HistoryFile, i: number, x: number, y: number) {
+        ctxFile = f;
+        ctxIndex = i;
+        ctxMenu?.openAt(x, y);
+    }
     function histMenuItems(f: HistoryFile): MenuItem[] {
         const src = fullSrc(f);
         return [
@@ -404,6 +410,10 @@
     }
     function select(f: HistoryFile) {
         gen.setCurrent(fullSrc(f), f.metadata);
+        // mobile: the browser covers the image, so picking one goes back to it
+        if (ui.mobile) {
+            ui.bottomOpen = false;
+        }
     }
     async function del(f: HistoryFile, e: { shiftKey: boolean }) {
         if (await confirmAndDelete(fullSrc(f), e.shiftKey)) {
@@ -460,11 +470,13 @@
         </div>
         <div class="filters">
             <div class="grow"><TextInput type="search" placeholder="Filter by file name or metadata…" aria-label="Filter history" value={filter} oninput={onFilter} /></div>
-            <div class="sel"><Dropdown ariaLabel="Display format" options={formatOptions(ui.portrait)} value={viewFormat} onchange={(v: string) => { format = v; saveFormat('history', v); }} /></div>
-            {#if !ui.settings.hideFolderDepth}<span class="lbl">Depth</span><div class="num"><NumberInput ariaLabel="Folder depth" min={1} max={DEPTH_MAX} bind:value={depth} /></div>{/if}
-            <span class="lbl">Sort</span><div class="sel"><Dropdown ariaLabel="Sort by" options={[{ value: 'Name', label: 'Name' }, { value: 'Date', label: 'Date' }]} bind:value={sort} /></div>
-            <Toggle label="Reverse" bind:checked={reverse} />
-            <Toggle label="Infinite scroll" checked={infinite} onchange={setInfinite} />
+            <FilterMore>
+                <div class="sel"><Dropdown ariaLabel="Display format" options={formatOptions(ui.portrait)} value={viewFormat} onchange={(v: string) => { format = v; saveFormat('history', v); }} /></div>
+                {#if !ui.settings.hideFolderDepth}<span class="lbl">Depth</span><div class="num"><NumberInput ariaLabel="Folder depth" min={1} max={DEPTH_MAX} bind:value={depth} /></div>{/if}
+                <span class="lbl">Sort</span><div class="sel"><Dropdown ariaLabel="Sort by" options={[{ value: 'Name', label: 'Name' }, { value: 'Date', label: 'Date' }]} bind:value={sort} /></div>
+                <Toggle label="Reverse" bind:checked={reverse} />
+                <Toggle label="Infinite scroll" checked={infinite} onchange={setInfinite} />
+            </FilterMore>
             <Button onclick={load}>Refresh</Button>
         </div>
     </div>
@@ -481,15 +493,18 @@
                 {#snippet item(f: HistoryFile, i: number)}
                     {@const inf = info(f)}
                     <div class="cell" data-hist-i={i}>
-                    <BrowserCard labelFit={labelFit(viewFormat)} src={thumb(f)} alt={fileName(f.src)} title={fileName(f.src)} facts={facts(inf)} description={inf.prompt}
+                    <BrowserCard labelFit={labelFit(viewFormat, ui.portrait)} src={thumb(f)} alt={fileName(f.src)} title={fileName(f.src)} label={ui.portrait && inf.prompt ? inf.prompt : fileName(f.src)} facts={facts(inf)} description={inf.prompt}
                         cols={[inf.prompt, inf.model, inf.res, inf.seed]}
                         selectable={multi} selecting={multi} checked={selected.has(f.src)} selected={!multi && gen.current?.src === fullSrc(f)}
                         onclick={(e: MouseEvent) => clickFile(f, i, e)}
                         oncheck={(_c: boolean, e: MouseEvent) => clickFile(f, i, { shiftKey: e.shiftKey, ctrlKey: true, metaKey: false } as MouseEvent)}
                         ontileclick={(e: MouseEvent) => { if (isListFormat(viewFormat) && !(e.target as HTMLElement).closest('button, .desc')) clickFile(f, i, e); }}
-                        oncontextmenu={(e: MouseEvent) => { e.preventDefault(); ctxFile = f; ctxIndex = i; ctxMenu?.openAt(e.clientX, e.clientY); }}>
+                        oncontextmenu={(e: MouseEvent) => { e.preventDefault(); openCtx(f, i, e.clientX, e.clientY); }}
+                        onlongpress={ui.mobile ? (x: number, y: number) => openCtx(f, i, x, y) : undefined}>
                         {#snippet overlay()}
-                            {#if !multi}
+                            {#if ui.mobile}
+                                {#if isStarredFile(f)}<span class="starred"><Icon icon={LStar} fill="currentColor" title="Starred" /></span>{/if}
+                            {:else if !multi}
                                 {#if canStar}<IconButton icon={LStar} fill={isStarredFile(f) ? 'currentColor' : 'none'} label="Star / unstar" onclick={() => toggleStar(fullSrc(f)).then(load)} />{/if}
                                 {#if canDelete}<IconButton icon={LTrash2} label="Delete (Shift: skip confirm)" onclick={(e: MouseEvent) => del(f, e)} />{/if}
                             {/if}
@@ -554,5 +569,12 @@
         .bulk.off { display: none; }
         .crumbs :global(.sel-btn) { min-width: 0; }
     }
+    @media (max-width: 768px) {
+        .filters { flex-wrap: wrap; overflow: visible; }
+        .grow { flex: 1 1 0; min-width: 0; }
+        .sel { flex: 1 1 7.5rem; }
+    }
+    /* phone: per-thumbnail buttons are replaced by long-press and Select; a starred image keeps a marker */
+    .starred { display: inline-flex; padding: 3px; border-radius: var(--radius-full); background: var(--color-float-btn); color: var(--color-ink); box-shadow: var(--shadow-float); }
 
 </style>

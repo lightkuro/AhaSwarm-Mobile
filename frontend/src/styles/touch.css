@@ -1,0 +1,27 @@
+/* phone layout on a touch screen: every control is a 44px target (docs/mobile.md) */
+@media (pointer: coarse) and (max-width: 768px) {
+    :root {
+        --spacing-ctl: 44px;
+        --spacing-ctl-dense: 44px;
+        --size-stepper: 44px;
+        --size-steps: 88px;
+        --size-toggle-w: 44px;
+        --size-toggle-h: 26px;
+        --size-thumb: 24px;
+        --size-track: 6px;
+        --param-row-gap: var(--space-2);
+    }
+    .ctl, .ui-dense .ctl { height: 44px; padding: 0 14px; font-size: 14px; }
+    .ctl-icon, .ui-dense .ctl-icon { width: 44px; padding: 0; }
+    .ctl svg { width: 18px; height: 18px; }
+    :root .ui-menu [data-i], :root .ui-menu.dense [data-i] { min-height: 44px; font-size: 14px; }
+    .chip { min-height: 32px; }
+    .ui-num .steps { flex-direction: row-reverse; width: var(--size-steps); gap: 1px; }
+    .ui-num .steps svg { width: 16px; height: 16px; }
+    /* small inline buttons keep their look and get a finger-sized hit area */
+    .md .copy .ctl, .negtoggle { position: relative; }
+    .md .copy .ctl::after { content: ''; position: absolute; inset: -12px; }
+    .negtoggle::after { content: ''; position: absolute; inset: -8px 0; }
+    .image-input .clear::after { content: ''; position: absolute; inset: -12px; }
+    .bf img, .card img { -webkit-touch-callout: none; }
+}
