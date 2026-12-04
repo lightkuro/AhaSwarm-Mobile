@@ -47,6 +47,11 @@ export function imageMoreItems(c: ImageRef, ondone?: () => void): MenuItem[] {
         items.push({ label: 'View In History', icon: LFolder, title: 'Jumps the History browser to where this file is at.', onselect: go(() => viewInHistory(c.src)) });
     }
     items.push({ separator: true });
+    const meta = parseMetadata(c.metadata);
+    const prompt = `${meta?.extra['original_prompt'] ?? meta?.params['prompt'] ?? ''}`;
+    if (prompt) {
+        items.push({ label: 'Copy Prompt', icon: LCopy, title: "Copies this image's prompt to your clipboard.", onselect: () => copyText(prompt) });
+    }
     if (c.metadata) {
         items.push({ label: 'Copy Raw Metadata', icon: LCopy, title: "Copies the raw form of the image's metadata to your clipboard (usually JSON text).", onselect: () => copyText(c.metadata!) });
     }

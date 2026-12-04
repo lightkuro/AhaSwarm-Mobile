@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { gen, type Job } from '../../lib/state/gen.svelte';
+    import { gen, stepLabel, type Job } from '../../lib/state/gen.svelte';
     import { batchSettings } from '../../lib/state/batch.svelte';
     import { QueueItem } from '../ui';
 
@@ -32,7 +32,14 @@
             const sameSeed = g.every(j => j.seedKey === g[0].seedKey);
             parts.push(sameSeed ? `${g.length} identical gens` : `${g.length} gens (seeds differ)`);
         }
-        parts.push(`${done}/${total} images`, `step ${Math.round((active.reduce((a, s) => a + s.current, 0) / (active.length || 1)) * 100)}%`);
+        parts.push(`${done}/${total} images`);
+        if (g.every(j => j.detached)) {
+            parts.push('still running on the server, no live progress');
+            return parts.join(' · ');
+        }
+        // one image in flight with a known step count reads as steps; anything else stays a percentage
+        const steps = active.length === 1 ? stepLabel(active[0]) : '';
+        parts.push(steps ? `step ${steps}` : `step ${Math.round((active.reduce((a, s) => a + s.current, 0) / (active.length || 1)) * 100)}%`);
         return parts.join(' · ');
     };
 </script>

@@ -26,7 +26,8 @@
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height || r.bottom <= 0 || r.top >= innerHeight) continue;
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      if (hit && el.contains(hit)) return place(r);
+      // a toast still at the fallback position can sit on the anchor; that is not the anchor being covered
+      if (hit && (el.contains(hit) || hit.closest('.ui-toasts'))) return place(r);
       if (!covered && hit?.closest('.ui-modal:not(.drawer)') && !el.closest('.ui-modal')) covered = r;
     }
     return covered && place(covered);

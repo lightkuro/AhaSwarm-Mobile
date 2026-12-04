@@ -2,6 +2,8 @@
     import LX from '@lucide/svelte/icons/x';
     import LChevronLeft from '@lucide/svelte/icons/chevron-left';
     import LChevronRight from '@lucide/svelte/icons/chevron-right';
+    import LEye from '@lucide/svelte/icons/eye';
+    import LEyeOff from '@lucide/svelte/icons/eye-off';
     import { ui } from '../../lib/state/ui.svelte';
     import { gen } from '../../lib/state/gen.svelte';
     import { resolveUrl } from '../../lib/api/client';
@@ -16,21 +18,25 @@
     let stage: HTMLDivElement | undefined = $state();
     const v: Viewport = $state({ zoom: 1, panX: 0, panY: 0, viewW: 0, viewH: 0, width: 0, height: 0 });
     let anim = $state(false), moved = false, tap = 0, start = { x: 0, y: 0 };
+    let buttons = $state(true);
+    // phone: the picture moves and shrinks freely, so any part of it can be brought clear of the buttons
+    const free = $derived(ui.mobile);
 
     function reset() { resetView(v); }
     function close() { ui.fullView = null; }
     function constrain() {
         if (!img || !stage) return;
-        if (v.zoom <= 1) { reset(); return; }
-        const lx = Math.max(0, (img.offsetWidth * v.zoom - stage.clientWidth) / 2);
-        const ly = Math.max(0, (img.offsetHeight * v.zoom - stage.clientHeight) / 2);
+        if (!free && v.zoom <= 1) { reset(); return; }
+        const slack = free ? 0.5 : 0;
+        const lx = Math.max(0, (img.offsetWidth * v.zoom - stage.clientWidth) / 2) + stage.clientWidth * slack;
+        const ly = Math.max(0, (img.offsetHeight * v.zoom - stage.clientHeight) / 2) + stage.clientHeight * slack;
         v.panX = Math.max(-lx, Math.min(lx, v.panX));
         v.panY = Math.max(-ly, Math.min(ly, v.panY));
     }
     function toggleZoom(e: { clientX: number; clientY: number }) {
         if (!stage) return;
         anim = true;
-        if (v.zoom > 1) reset();
+        if (v.zoom > 1 || (free && (v.zoom < 1 || v.panX || v.panY))) reset();
         else { setZoom(v, 2.5, centerPoint(stage, e), 1, 6); constrain(); }
     }
     function step(d: number) {
@@ -43,9 +49,9 @@
         if (!item || !el) return;
         return attachPanZoom(el, v, {
             point: e => centerPoint(el, e),
-            min: 1,
+            min: free ? 0.5 : 1,
             max: 6,
-            canPan: vis => vis.zoom > 1,
+            canPan: vis => free || vis.zoom > 1,
             constrain,
             wheel: 'zoom',
             onStart: e => { anim = false; moved = false; start = { x: e.clientX, y: e.clientY }; },
@@ -89,11 +95,12 @@
         </div>
         <div class="top">
             <div class="acts-wrap">
-                <ImageActions item={it} ondone={close} />
+                {#if buttons}<ImageActions item={it} ondone={close} />{/if}
             </div>
+            <button class="ctl ctl-icon btn" onclick={() => (buttons = !buttons)} aria-pressed={!buttons} aria-label={buttons ? 'Hide buttons' : 'Show buttons'} title={buttons ? 'Hide buttons' : 'Show buttons'}>{#if buttons}<LEyeOff size={20} aria-hidden="true" />{:else}<LEye size={20} aria-hidden="true" />{/if}</button>
             <button class="ctl ctl-icon btn" onclick={close} aria-label="Close (Esc)" title="Close (Esc)"><LX size={20} aria-hidden="true" /></button>
         </div>
-        {#if idx !== -1}
+        {#if idx !== -1 && buttons}
             {#if idx > 0}<button class="ctl ctl-icon btn nav prev" onclick={() => step(-1)} aria-label="Previous image (←)" title="Previous image (←)"><LChevronLeft size={20} aria-hidden="true" /></button>{/if}
             {#if idx < gen.ordered.length - 1}<button class="ctl ctl-icon btn nav next" onclick={() => step(1)} aria-label="Next image (→)" title="Next image (→)"><LChevronRight size={20} aria-hidden="true" /></button>{/if}
         {/if}

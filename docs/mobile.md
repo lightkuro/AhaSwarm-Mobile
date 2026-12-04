@@ -37,15 +37,17 @@ The dock's prompt row shows the current prompt on one line and opens `PromptShee
 
 `PromptBox` uses element ids, so only one is mounted: while `ui.promptSheet` is set, `ParamPanel` leaves its own out.
 
+On a coarse pointer, plain Enter in the prompt is a new line: a touch keyboard has no Shift+Enter, so classic's Enter-generates would fire on every line break. Ctrl/⌘+Enter still generates.
+
 ### Parameters, Output, image
 
 `ParamPanel` gets `ModelBar` (model, current presets, LoRAs) at the top on mobile; on desktop the same component sits in the bottom strip.
 
 The Output panel uses a 3-column grid in portrait, or 2 columns when the output image size is 160px or larger. Cards use each image's aspect ratio rather than a fixed row height. Its clear button is a labelled "Clear list" beside the title, away from the options button, and asks first (the desktop icon button still clears at once, like classic).
 
-In the image area the image and its metadata scroll together; the action buttons sit above the metadata in one row that wraps if it must (`ImageActions` `rail`; Star is icon-only there). The empty state has no floating Image Editor / Compare buttons; they are in More. Overall generation progress is not shown here; it belongs in the queue popover.
+In the image area the image and its metadata scroll together; the prompt and the values in the metadata can be selected (the rest of the app turns selection off on touch), and the metadata block is `data-no-swipe` so dragging a selection handle does not swipe to another tab. The More menu has Copy Prompt. Also here: the action buttons sit above the metadata in one row that wraps if it must (`ImageActions` `rail`; Star is icon-only there). The empty state has no floating Image Editor / Compare buttons; they are in More. Overall generation progress is not shown here; it belongs in the queue popover.
 
-The full-size image viewer (`FullView.svelte`) keeps its action buttons in a wrapping row and a square close button, over an opaque backdrop.
+The full-size image viewer (`FullView.svelte`) keeps its action buttons in a wrapping row and a square close button, over an opaque backdrop. On mobile the picture can be dragged at any zoom (up to half a screen past its edge) and pinched down to half size, so any part of it can be moved clear of the buttons; a double tap puts it back. An eye button hides the action buttons and the previous/next arrows, leaving itself and close.
 
 ## Swipes
 
@@ -73,6 +75,20 @@ History on mobile:
 - tapping an image makes it current and returns to the Image tab
 - holding one opens the image menu (`BrowserCard` `onlongpress`; iOS never fires `contextmenu`), which has Reuse Parameters, Star, Delete and the rest
 - the per-thumbnail star and delete buttons are not shown; Select mode does bulk star and delete, and a starred image keeps a small marker
+
+## Leaving the page mid-generation
+
+A phone suspends a background page and drops its sockets. The server does not cancel anything: it finishes the job and saves the images. `gen.svelte.ts` handles the return:
+
+- A job whose socket closed without the server's `socket_intention: close` and with images still owed is `detached`, not finished. It stays in the queue as "still running on the server" and its Output placeholder reads "On server".
+- A socket can also look open and be dead. After at least 3s in the background a running job is watched: if the server reports live generations and nothing arrives on the socket for 15s, or the server reports the session idle while the job still looks busy, it is detached too.
+- Once the status poll reports the session idle twice in a row, `recover()` lists History newest first and gives each detached job the newest images with its prompt that are not already in Output, then marks it done. A toast says how many were picked up, or to check History when none matched (Do Not Save images cannot be recovered).
+
+Live progress for the time away is not recoverable; SwarmUI has no way to re-attach to a running job's stream.
+
+## Progress
+
+The server sends only a fraction for the running node, not a step number. `trackSteps()` recovers the node's step count from the size of one increment (`1 / delta`) and shows `step 12/28` in the queue and `44% · 12/28` on the Output placeholder. With several images in flight the queue falls back to a percentage. This applies on desktop too.
 
 ## Touch
 

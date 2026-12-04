@@ -1,4 +1,4 @@
-import { api } from '../api/swarm';
+import { api, hasPermission, outputPrefix } from '../api/swarm';
 import type { CurrentStatus, GenWSMessage } from '../api/types';
 import { resolveUrl, type WSHandle } from '../api/client';
 import { paramState } from './params.svelte';
@@ -68,8 +68,31 @@ export interface Slot {
     index: number;
     overall: number;
     current: number;
+    // position in the node that is running (a sampler's step count), 0 when unknown
+    step: number;
+    steps: number;
     preview: string | null;
     done: boolean;
+}
+
+// the server sends only value / max for the running node; max is recovered from the size of one increment
+const MAX_STEPS = 1000;
+function trackSteps(s: Slot, cur: number): void {
+    const delta = cur - s.current;
+    if (cur <= 0 || delta < -1e-6) {
+        s.steps = 0;
+    }
+    else if (delta > 1e-6) {
+        const est = Math.round(1 / delta);
+        if (est >= 2 && est <= MAX_STEPS && est > s.steps) {
+            s.steps = est;
+        }
+    }
+    s.step = s.steps ? Math.min(s.steps, Math.round(cur * s.steps)) : 0;
+}
+
+export function stepLabel(s: Slot): string {
+    return s.steps ? `${s.step}/${s.steps}` : '';
 }
 
 export interface Job {
@@ -85,7 +108,20 @@ export interface Job {
     seedKey: string;
     error?: string;
     handle?: WSHandle;
+    // the connection dropped (page suspended in the background) while the server kept generating
+    detached?: boolean;
+    lastMsg: number;
+    // the page was in the background at some point while this ran
+    away?: boolean;
+    // after a resume: detach if nothing arrives on the socket by this time
+    watchUntil?: number;
 }
+
+// a phone suspends a background page and drops its sockets; the server finishes the job regardless
+const AWAY_MS = 3000;
+const WATCH_MS = 15_000;
+const SETTLE_MS = 5000;
+const RECOVER_DEPTH = 10;
 
 let jobCounter = 0;
 const completionPlayed = new WeakSet<Job>();
@@ -133,6 +169,9 @@ class GenState {
     private statusKey = '';
     private foreverTimer: number | undefined;
     private lastForeverParams: string | null = null;
+    private hiddenAt = 0;
+    private idlePolls = 0;
+    private recovering = false;
 
     running = $derived(this.jobs.filter(j => j.state === 'running'));
     batchGroups = $derived.by(() => {
@@ -187,6 +226,7 @@ class GenState {
             try {
                 const st = await api.getCurrentStatus();
                 this.applyStatus(st);
+                this.reconcile(st);
                 this.statusError = null;
                 this.clearUpdating();
                 failMs = 0;
@@ -207,7 +247,17 @@ class GenState {
         this.schedulePoll(2000);
         this.pollTick = tick;
         document.addEventListener('visibilitychange', () => {
-            if (!document.hidden) {
+            if (document.hidden) {
+                this.hiddenAt = Date.now();
+                return;
+            }
+            this.resume();
+            tick();
+        });
+        // ios restores a page from the back/forward cache without a visibility change
+        window.addEventListener('pageshow', (e) => {
+            if (e.persisted) {
+                this.resume();
                 tick();
             }
         });
@@ -249,6 +299,128 @@ class GenState {
         }
         if (st.supported_features && JSON.stringify(st.supported_features) !== JSON.stringify(paramState.serverFeatures)) {
             paramState.syncServerFeatures(st.supported_features);
+        }
+    }
+
+    private resume(): void {
+        const away = this.hiddenAt ? Date.now() - this.hiddenAt : 0;
+        this.hiddenAt = 0;
+        for (const j of this.running) {
+            if (j.detached) {
+                continue;
+            }
+            const state = j.handle?.socket.readyState;
+            if (state === WebSocket.CLOSING || state === WebSocket.CLOSED) {
+                this.detach(j);
+            }
+            else if (away >= AWAY_MS) {
+                // the socket can look open and be dead: give it a moment to prove otherwise
+                j.away = true;
+                j.watchUntil = Date.now() + WATCH_MS;
+            }
+        }
+    }
+
+    private detach(job: Job): void {
+        if (job.detached || job.state !== 'running') {
+            return;
+        }
+        job.detached = true;
+        job.watchUntil = undefined;
+        job.handle?.close();
+        if (this.running.every(j => j.detached)) {
+            this.livePreview = null;
+        }
+    }
+
+    // after each status poll: settle jobs whose connection was lost
+    private reconcile(st: CurrentStatus): void {
+        const g = st?.status;
+        if (!g) {
+            return;
+        }
+        const now = Date.now();
+        const idle = !(g.waiting_gens || g.live_gens || g.loading_models || g.waiting_backends);
+        for (const j of this.running) {
+            if (j.detached) {
+                continue;
+            }
+            if (j.watchUntil && now > j.watchUntil) {
+                j.watchUntil = undefined;
+                if (g.live_gens && now - j.lastMsg > WATCH_MS) {
+                    this.detach(j);
+                }
+            }
+            // the server reports this session idle, so a job still shown as running lost its socket
+            if (j.away && idle && this.idlePolls >= 1 && now - j.lastMsg > SETTLE_MS && now - j.started > SETTLE_MS) {
+                this.detach(j);
+            }
+        }
+        this.idlePolls = idle ? this.idlePolls + 1 : 0;
+        const lost = this.running.filter(j => j.detached);
+        if (lost.length && idle && this.idlePolls >= 2 && !this.recovering) {
+            void this.recover(lost);
+        }
+    }
+
+    // the server finished these without us: take their images from History
+    private async recover(jobs: Job[]): Promise<void> {
+        this.recovering = true;
+        try {
+            let found = 0, missing = 0;
+            let files: { src: string; metadata: string | null }[] = [];
+            if (hasPermission('view_image_history')) {
+                try {
+                    files = (await api.listImages('', RECOVER_DEPTH, 'Date', false)).files ?? [];
+                }
+                catch {
+                    files = [];
+                }
+            }
+            const known = new Set(this.outputs.map(o => o.src));
+            // oldest job first, so each takes the images made right after the ones before it
+            for (const job of [...jobs].reverse()) {
+                const open = Object.values(job.slots).filter(s => !s.done);
+                missing += open.length;
+                const mine: OutputImage[] = [];
+                for (const f of files) {
+                    if (mine.length >= open.length) {
+                        break;
+                    }
+                    const src = `${outputPrefix()}/${f.src}`;
+                    const meta = parseMetadata(f.metadata);
+                    const prompt = `${meta?.extra['original_prompt'] ?? meta?.params['prompt'] ?? ''}`;
+                    if (known.has(src) || prompt.trim() !== job.prompt.trim()) {
+                        continue;
+                    }
+                    known.add(src);
+                    mine.push({ src, metadata: f.metadata, batch: `${open[mine.length].index}`, jobId: job.id, time: Date.now(), ratio: job.ratio, set: imageSetKey(job.id, open[mine.length].index, src, f.metadata) });
+                }
+                found += mine.length;
+                if (mine.length) {
+                    // the listing is newest first, like outputs
+                    this.outputs = capOutputs([...mine, ...this.outputs]);
+                    if (batchSettings.values.autoSwapImages || !this.current) {
+                        this.current = mine[0];
+                    }
+                }
+                for (const s of Object.values(job.slots)) {
+                    s.done = true;
+                }
+                job.state = 'done';
+                noteJobCompletion(job);
+            }
+            this.livePreview = null;
+            this.jobs = this.jobs.filter((j, i) => j.state === 'running' || i < 12);
+            if (found) {
+                ui.toast(`Picked up ${found} image${found === 1 ? '' : 's'} that finished while this page was in the background.`, 'success');
+            }
+            if (found < missing) {
+                ui.toast('A generation ended while this page was in the background. Check History for its images.', 'info');
+            }
+        }
+        finally {
+            this.recovering = false;
         }
     }
 
@@ -301,6 +473,7 @@ class GenState {
             images,
             prompt: `${input['prompt'] ?? ''}`,
             started: Date.now(),
+            lastMsg: Date.now(),
             state: 'running',
             slots: {},
             ratio: requestedRatio(input),
@@ -314,15 +487,22 @@ class GenState {
         const slot = (bi: string): Slot => {
             const key = `${live.id}-${bi}`;
             if (!live.slots[key]) {
-                live.slots[key] = { key, index: Number(bi), overall: 0, current: 0, preview: null, done: false };
+                live.slots[key] = { key, index: Number(bi), overall: 0, current: 0, step: 0, steps: 0, preview: null, done: false };
             }
             return live.slots[key];
         };
         for (let i = 0; i < images; i++) {
             slot(`${i}`);
         }
+        let ended = false;
         live.handle = connect((m: GenWSMessage) => {
+            if (live.detached) {
+                return;
+            }
+            live.lastMsg = Date.now();
+            live.watchUntil = undefined;
             if (m.socket_intention === 'close') {
+                ended = true;
                 noteJobCompletion(live); // classic internalHandleData on socket_intention close
             }
             if (m.status || m.backend_status || m.supported_features) {
@@ -331,7 +511,9 @@ class GenState {
             if (m.gen_progress) {
                 const s = slot(`${m.gen_progress.batch_index}`);
                 s.overall = m.gen_progress.overall_percent ?? s.overall;
-                s.current = m.gen_progress.current_percent ?? s.current;
+                const cur = m.gen_progress.current_percent ?? s.current;
+                trackSteps(s, cur);
+                s.current = cur;
                 if (m.gen_progress.preview) {
                     s.preview = m.gen_progress.preview;
                     this.livePreview = m.gen_progress.preview;
@@ -371,16 +553,24 @@ class GenState {
             }
         });
         live.handle.done.then(() => {
-            if (live.state === 'running') {
+            // closed without the server's goodbye and with images owed: the page lost the socket, not the job
+            if (live.state === 'running' && !ended && Object.values(live.slots).some(s => !s.done)) {
+                this.detach(live);
+            }
+            if (live.state === 'running' && !live.detached) {
                 live.state = 'done';
             }
         }).catch((e) => {
-            if (live.state === 'running') {
+            if (live.state === 'running' && !live.detached) {
                 live.state = 'error';
                 live.error = e instanceof Error ? e.message : String(e);
                 ui.error(e);
             }
         }).finally(() => {
+            if (live.detached && live.state === 'running') {
+                this.refreshStatus();
+                return;
+            }
             for (const s of Object.values(live.slots)) {
                 s.done = true;
             }

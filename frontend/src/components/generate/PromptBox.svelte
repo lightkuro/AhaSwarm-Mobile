@@ -252,6 +252,7 @@
     $effect(() => { suggOpen = sugg.length > 0; });
     let posAnchor: HTMLDivElement | undefined = $state();
     let negAnchor: HTMLDivElement | undefined = $state();
+    const touchKeyboard = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     function keydown(key: string, e: KeyboardEvent) {
         const el = e.currentTarget as HTMLTextAreaElement;
         if (e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
@@ -265,7 +266,8 @@
             applyEdit(key, moveCommaElement(el.value, el.selectionStart, el.selectionEnd, e.key === 'ArrowLeft'));
             return;
         }
-        if (e.key === 'Enter' && !e.isComposing && ((e.ctrlKey || e.metaKey) || (!e.shiftKey && userSettings.get('ui.enterkeygenerates', true)))) {
+        // a touch keyboard has no shift+enter, so plain Enter there stays a new line
+        if (e.key === 'Enter' && !e.isComposing && ((e.ctrlKey || e.metaKey) || (!e.shiftKey && !touchKeyboard && userSettings.get('ui.enterkeygenerates', true)))) {
             e.preventDefault();
             gen.generate();
         }
