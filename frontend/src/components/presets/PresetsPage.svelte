@@ -14,13 +14,15 @@
     import type { Preset } from '../../lib/api/types';
     import { resolveUrl } from '../../lib/api/client';
     import { mediaType } from '../../lib/util/metadata';
-    import { paramState } from '../../lib/state/params.svelte';
+    import { paramState, coerce } from '../../lib/state/params.svelte';
+    import ParamInput from '../params/ParamInput.svelte';
     import { gen } from '../../lib/state/gen.svelte';
     import { ui } from '../../lib/state/ui.svelte';
     import FilterMore from '../browser/FilterMore.svelte';
     import { presetState } from '../../lib/state/presets.svelte';
     import LCheckP from '@lucide/svelte/icons/check';
-    import { Badge, Button, Dropdown, EmptyState, FileInput, IconButton, Modal, SegmentedControl, VirtualGrid, TextInput, Textarea, Toggle, copyText, type KeyValue } from '../ui';
+    import LChevronDown from '@lucide/svelte/icons/chevron-down';
+    import { Badge, Button, Dropdown, EmptyState, FileInput, Icon, IconButton, Modal, SegmentedControl, VirtualGrid, TextInput, Textarea, Toggle, Menu, copyText, type KeyValue, type MenuItem } from '../ui';
     import { formatOptions, coerceFormat, formatClass, labelFit, formatLayout, isListFormat, loadFormat, saveFormat } from '../../lib/util/browserFormat';
     import BrowserCard from '../browser/BrowserCard.svelte';
     import BrowserSkeleton from '../browser/BrowserSkeleton.svelte';
@@ -37,6 +39,17 @@
     let useCurrentImage = $state(true);
     let include = $state<Record<string, boolean>>({});
     let candidate = $state<Record<string, any>>({});
+    const MEDIA = ['image', 'audio', 'video', 'image_list', 'audio_list', 'video_list'];
+    // the panel edits these through the LoRA bar, so ParamInput has no fitting control for them
+    const LORA_PARAMS = ['loras', 'loraweights', 'lorasectionconfinement'];
+    const readOnly = (k: string) => LORA_PARAMS.includes(k) || MEDIA.includes(paramState.byId[k]?.type);
+    // every listed param counts as enabled here; `include` decides what gets saved
+    const editToggles = $derived(Object.fromEntries(Object.keys(candidate).map(k => [k, true])));
+    const editStore = {
+        get values() { return candidate; },
+        get toggles() { return editToggles; },
+        set: (k: string, v: any) => { candidate[k] = v; include[k] = true; },
+    };
 
     async function load() {
         loading = true;
@@ -78,6 +91,14 @@
         ui.toast(`Applied preset "${p.title}" (${n} params).`, 'success');
     }
 
+    function manageItems(p: Preset): MenuItem[] {
+        return [
+            { label: 'Duplicate', icon: LCopyPlus, onselect: () => duplicate(p) },
+            { label: 'Edit', icon: LPencilP, onselect: () => openCreate(p) },
+            { label: 'Delete', icon: LTrashP, danger: true, onselect: () => del(p) },
+        ];
+    }
+
     function openCreate(p: Preset | null = null) {
         editing = p;
         title = p?.title ?? '';
@@ -98,9 +119,18 @@
                 return [k, changed && k !== 'seed' && k !== 'images' && !(typeof input[k] === 'string' && input[k].startsWith('data:'))];
             }));
         }
+        for (const k of Object.keys(candidate)) {
+            const param = paramState.byId[k];
+            if (param && !readOnly(k) && !`${candidate[k]}`.includes('{value}')) {
+                candidate[k] = coerce(param, candidate[k]);
+            }
+        }
+        paramFilter = '';
         createOpen = true;
     }
     const candidateKeys = $derived(Object.keys(candidate).filter(k => paramState.byId[k]));
+    let paramFilter = $state('');
+    const shownKeys = $derived(candidateKeys.filter(k => `${k} ${paramState.byId[k].name}`.toLowerCase().includes(paramFilter.trim().toLowerCase())));
 
     async function save() {
         if (!title.trim()) {
@@ -136,7 +166,7 @@
     }
 
     async function del(p: Preset) {
-        if (!confirm(`Delete preset "${p.title}"?`)) {
+        if (!(await ui.ask(`Delete preset "${p.title}"?`, 'This cannot be undone.', { confirmLabel: 'Delete' }))) {
             return;
         }
         try {
@@ -351,27 +381,25 @@
                         {#snippet actions()}
                             {#if viewFormat === 'Small Cards'}
                                 <IconButton variant="default" icon={LCheckP} label="Direct apply {p.title}" onclick={() => directApply(p)} />
-                                {#if canManage}
-                                    <IconButton variant="default" icon={LCopyPlus} label="Duplicate {p.title}" onclick={() => duplicate(p)} />
-                                    <IconButton variant="default" icon={LPencilP} label="Edit {p.title}" onclick={() => openCreate(p)} />
-                                    <IconButton variant="danger" icon={LTrashP} label="Delete {p.title}" onclick={() => del(p)} />
-                                {/if}
                             {:else}
                                 <Button icon={LCheckP} onclick={() => directApply(p)}>Direct Apply</Button>
-                                {#if canManage}
-                                    <Button icon={LCopyPlus} onclick={() => duplicate(p)}>Duplicate</Button>
-                                    <Button icon={LPencilP} onclick={() => openCreate(p)}>Edit</Button>
-                                    <Button variant="danger" icon={LTrashP} onclick={() => del(p)}>Delete</Button>
-                                {/if}
+                            {/if}
+                            {#if canManage}
+                                <Menu items={manageItems(p)} label="Actions for {p.title}">
+                                    {#snippet trigger(t)}
+                                        {#if viewFormat === 'Small Cards'}<IconButton {...t} variant="default" icon={LChevronDown} label="More actions for {p.title}" />
+                                        {:else}<Button {...t}>More <Icon icon={LChevronDown} /></Button>{/if}
+                                    {/snippet}
+                                </Menu>
                             {/if}
                         {/snippet}
                         {#snippet overlay()}
                             {#if !isCards}
                                 <IconButton icon={LCheckP} label="Direct apply {p.title}" onclick={() => directApply(p)} />
                                 {#if canManage}
-                                    <IconButton icon={LCopyPlus} label="Duplicate {p.title}" onclick={() => duplicate(p)} />
-                                    <IconButton icon={LPencilP} label="Edit {p.title}" onclick={() => openCreate(p)} />
-                                    <IconButton icon={LTrashP} variant="danger" label="Delete {p.title}" onclick={() => del(p)} />
+                                    <Menu items={manageItems(p)} label="Actions for {p.title}">
+                                        {#snippet trigger(t)}<IconButton {...t} icon={LChevronDown} label="More actions for {p.title}" />{/snippet}
+                                    </Menu>
                                 {/if}
                             {/if}
                         {/snippet}
@@ -388,11 +416,18 @@
         <Textarea label="Description" rows={2} bind:value={description} />
         <Toggle label={editing ? 'Replace preview with the current image' : 'Use the current image as the preview'} bind:checked={useCurrentImage} />
         <p>Parameters to include (text values may use <code>{'{value}'}</code> to wrap the current value):</p>
+        <TextInput type="search" placeholder="Filter parameters…" aria-label="Filter parameters" bind:value={paramFilter} />
         <div class="params">
-            {#each candidateKeys as k (k)}
+            {#each shownKeys as k (k)}
+                {@const param = paramState.byId[k]}
                 <div class="prow">
-                    <Toggle label={paramState.byId[k]?.name ?? k} bind:checked={include[k]} />
-                    <span class="pval">{Array.isArray(candidate[k]) ? candidate[k].join(', ') : `${candidate[k]}`.slice(0, 120)}</span>
+                    {#if readOnly(k)}
+                        <Toggle label={param.name} bind:checked={include[k]} />
+                        <span class="pval">{Array.isArray(candidate[k]) ? candidate[k].join(', ') : `${candidate[k]}`.slice(0, 120)}</span>
+                    {:else}
+                        <Toggle hideLabel label="Include {param.name}" title="Include {param.name}" bind:checked={include[k]} />
+                        <div class="pin"><ParamInput {param} store={editStore} bare /></div>
+                    {/if}
                 </div>
             {/each}
         </div>
@@ -436,8 +471,9 @@
     .sel { flex: 0 0 auto; min-width: 150px; }
     .list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--space-2) var(--space-3); }
     .form { display: flex; flex-direction: column; gap: var(--space-2); }
-    .params { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-1) var(--space-3); max-height: 50vh; overflow-y: auto; }
-    .prow { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+    .params { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--space-2) var(--space-4); max-height: 50vh; overflow-y: auto; }
+    .prow { display: flex; align-items: center; gap: var(--space-2); min-width: 0; container: params / inline-size; }
+    .pin { flex: 1; min-width: 0; }
     .pval { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .form > .warn { color: var(--color-danger); }
     @media (max-width: 768px), (max-height: 500px) {

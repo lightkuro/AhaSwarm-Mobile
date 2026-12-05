@@ -22,6 +22,19 @@ export function fitNumber(v: number, step = 0, min = -Infinity, max = Infinity) 
   return clamp(step ? snap(v, step, isFinite(min) ? min : 0) : v, min, max);
 }
 
+// classic SwarmUI util.js formatNumberClean: drop ieee754 residue without snapping to a step
+export function tidyNumber(v: number) {
+  if (!Number.isFinite(v)) return v;
+  return +v.toFixed(10);
+}
+
+// classic SwarmUI ui_improvements.js updateVal / util.js roundToStrAuto (nudge by step, then clean)
+export function stepValue(v: number, step: number, min = -Infinity, max = Infinity) {
+  const n = clamp(v, min, max);
+  if (!step) return tidyNumber(n);
+  return tidyNumber(Math.round(n / step) * step);
+}
+
 export async function copyText(text: string) {
   try {
     await navigator.clipboard.writeText(text);
@@ -150,6 +163,21 @@ export function rangeSelect<K>(keys: K[], selected: K[], anchor: K | undefined, 
   return [target];
 }
 
+// shift-extend or toggle a set; null if the click was not a multi-select gesture
+export function multiSelect<K>(keys: K[], selected: Set<K>, anchor: number, index: number, e: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }, multi = false): { selected: Set<K>; anchor: number } | null {
+  if (!(multi || e.shiftKey || e.ctrlKey || e.metaKey)) return null;
+  const next = new Set(selected);
+  if (e.shiftKey && anchor !== -1) {
+    const [a, b] = anchor < index ? [anchor, index] : [index, anchor];
+    for (const k of keys.slice(a, b + 1)) next.add(k);
+  } else {
+    const key = keys[index];
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+  }
+  return { selected: next, anchor: index };
+}
+
 export function scrollHint(node: HTMLElement) {
   node.classList.add('ui-scroll-hint');
   const measure = () => {
@@ -237,4 +265,46 @@ export function setAccent(hex: string | null | undefined) {
   for (const k of ['--color-accent', '--color-accent-hover', '--color-accent-active', '--color-on-accent']) {
     if (t) st.setProperty(k, t[k]); else st.removeProperty(k);
   }
+}
+
+export function autosizeTextarea(el: HTMLTextAreaElement, opts?: { maxRows?: number; grow?: boolean }): { fit: () => void; destroy: () => void } {
+  let width = 0;
+  const fit = () => {
+    if (!el.isConnected) return;
+    const cs = getComputedStyle(el);
+    const lh = parseFloat(cs.lineHeight) || 18;
+    const border = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+    const extra = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + border;
+    const max = (opts?.maxRows ?? 12) * lh + extra;
+    const min = (Number(el.rows) || 1) * lh + extra;
+    const prev = el.offsetHeight;
+    const top = el.scrollTop;
+    el.style.height = 'auto';
+    const h = el.scrollHeight + border;
+    let next = Math.max(min, Math.min(h, max));
+    if (opts?.grow) next = Math.max(next, prev);
+    el.style.height = `${next}px`;
+    const ov = h > next + 1 ? 'auto' : opts?.grow ? '' : 'hidden';
+    if (ov) el.style.overflowY = ov;
+    else el.style.removeProperty('overflow-y');
+    el.scrollTop = top;
+  };
+  el.addEventListener('input', fit);
+  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(([e]) => {
+    if (e.contentRect.width !== width) (width = e.contentRect.width), fit();
+  }) : null;
+  ro?.observe(el);
+  const onVis = () => { if (document.visibilityState === 'visible') fit(); };
+  document.addEventListener('visibilitychange', onVis);
+  fit();
+  requestAnimationFrame(fit);
+  document.fonts?.ready.then(() => { if (el.isConnected) fit(); });
+  return {
+    fit,
+    destroy() {
+      el.removeEventListener('input', fit);
+      ro?.disconnect();
+      document.removeEventListener('visibilitychange', onVis);
+    },
+  };
 }
