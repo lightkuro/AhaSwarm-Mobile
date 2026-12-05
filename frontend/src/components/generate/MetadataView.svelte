@@ -65,7 +65,7 @@
 {:else if !formatted.entries.length}
     <p class="text-small text-ink-3">No metadata.</p>
 {:else}
-    <div class="md">
+    <div class="md" data-no-swipe>
         {#each groups.prompts as p (p.id)}
             <details class="block prompt" open={!collapsed(p)}>
                 <summary class="lbl">
@@ -140,4 +140,8 @@
     .more summary :global(.chev) { flex: none; transform: rotate(-90deg); transition: transform var(--motion-fast); }
     .more[open] summary :global(.chev) { transform: rotate(0deg); }
     .more summary:hover { color: var(--color-ink); }
+    /* touch turns selection off everywhere (app.css); these are content, so they keep it */
+    @media (pointer: coarse) {
+        .txt, dd { -webkit-user-select: text; user-select: text; }
+    }
 </style>

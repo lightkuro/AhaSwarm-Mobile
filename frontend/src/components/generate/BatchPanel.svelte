@@ -2,7 +2,7 @@
     import LEraser from '@lucide/svelte/icons/eraser';
     import LSettings from '@lucide/svelte/icons/settings-2';
     import LEllipsis from '@lucide/svelte/icons/ellipsis';
-    import { gen, type OutputImage, type Slot } from '../../lib/state/gen.svelte';
+    import { gen, stepLabel, type OutputImage, type Slot } from '../../lib/state/gen.svelte';
     import { BATCH_OPTIONS, BATCH_SIZE, batchSettings } from '../../lib/state/batch.svelte';
     import { resolveUrl } from '../../lib/api/client';
     import { mediaType } from '../../lib/util/metadata';
@@ -11,9 +11,10 @@
     import { Button, GalleryCard, IconButton, Menu, Popover, Slider, SwitchRow, Toolbar, type MenuItem } from '../ui';
 
     const opts = $derived(batchSettings.values);
-    type Pending = { slot: Slot; ratio?: string };
+    type Pending = { slot: Slot; ratio?: string; lost?: boolean };
+    const badgeOf = (p: Pending) => (p.lost ? 'On server' : [`${Math.round(p.slot.overall * 100)}%`, stepLabel(p.slot)].filter(Boolean).join(' · '));
     const pendingOf = (j: (typeof gen.jobs)[number]): Pending[] =>
-        Object.values(j.slots).filter(s => !s.done).sort((a, b) => b.index - a.index).map(slot => ({ slot, ratio: j.ratio }));
+        Object.values(j.slots).filter(s => !s.done).sort((a, b) => b.index - a.index).map(slot => ({ slot, ratio: j.ratio, lost: j.detached }));
     const pending = $derived(gen.running.flatMap(pendingOf));
     const groups = $derived.by(() => {
         const list = gen.batchGroups.map(g => ({ ...g, pending: [] as Pending[] }));
@@ -106,7 +107,7 @@
         {#each groups as g (g.jobId)}
             <div class="grid" class:sep={opts.separateBatches} class:cols-2={ui.portrait && batchSettings.imageSize >= 160}>
                 {#each g.pending as p (p.slot.key)}
-                    <GalleryCard src={p.slot.preview ?? ''} live busy={opts.showSpinners} alt="Generating" aspect="auto" ratio={p.ratio} rowHeight={ui.portrait ? undefined : 'var(--batch-row)'} badge="{Math.round(p.slot.overall * 100)}%" />
+                    <GalleryCard src={p.slot.preview ?? ''} live busy={opts.showSpinners} alt="Generating" aspect="auto" ratio={p.ratio} rowHeight={ui.portrait ? undefined : 'var(--batch-row)'} badge={badgeOf(p)} />
                 {/each}
                 {#each g.sets as s (s[0].set ?? s[0].src + s[0].jobId)}
                     {#if s.length > 1}
