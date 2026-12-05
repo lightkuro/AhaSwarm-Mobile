@@ -35,6 +35,9 @@ function migrate(s: LocalSettings): LocalSettings {
     if (![80, 104, 160, 240].includes(s.historyThumbSize)) {
         s.historyThumbSize = defaults.historyThumbSize;
     }
+    if (!Array.isArray(s.hiddenImageActions)) {
+        s.hiddenImageActions = [...defaults.hiddenImageActions];
+    }
     return s;
 }
 
@@ -116,6 +119,7 @@ export interface LocalSettings {
     ctrlEnterGenerates: boolean;
     modelPlaceholder: 'icon' | 'swarm';
     imageActions: 'overlay' | 'above-metadata';
+    hiddenImageActions: string[];
     // output gear; absent until the user file or this browser has saved it
     output?: OutputOptions;
 }
@@ -136,6 +140,7 @@ const defaults: LocalSettings = {
     ctrlEnterGenerates: true,
     modelPlaceholder: 'icon',
     imageActions: 'overlay',
+    hiddenImageActions: ['upscale2x'],
 };
 
 // classic hash: #<bottom tab>,<top tab>[,<sub tab or simple workflow>]
@@ -202,7 +207,7 @@ class UiState {
     historyPath = $state<string | null>(null);
     historyFilter = $state<string | null>(null);
     confirmReq = $state<{ title: string; message: string; confirmLabel: string; danger: boolean; size: 'sm' | 'md'; resolve: (ok: boolean) => void } | null>(null);
-    // Promise-based confirm modal (AhaKit Modal), used instead of window.confirm for server/admin actions
+    // Promise-based confirm modal (AhaKit ConfirmDialog), used instead of window.confirm
     ask(title: string, message: string, opts: { confirmLabel?: string; danger?: boolean; size?: 'sm' | 'md' } = {}): Promise<boolean> {
         this.confirmReq?.resolve(false);
         return new Promise(resolve => {

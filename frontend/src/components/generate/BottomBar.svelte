@@ -110,9 +110,8 @@
     .strip-main { flex: 1 1 auto; min-width: 0; }
     .gen { flex: none; display: flex; align-items: stretch; padding: var(--space-1) var(--space-2) var(--space-1) 0; }
     .gen :global(.gc) { height: 100%; }
-    .gen :global(.ui-split), .gen :global(.ui-split .ui-group-btns), .gen :global(.ui-split .ctl) { height: 100%; }
-    .gen :global(.gc > .ctl) { height: 100%; }
-    .gen :global(.gc > .int-btn) { width: auto; aspect-ratio: 1; }
+    .gen :global(.gc .btn), .gen :global(.gc .ui-group-btns), .gen :global(.gc .ctl) { height: 100%; }
+    .gen :global(.gc .int-btn) { width: auto; aspect-ratio: 1; }
     .tabs { padding: 0 var(--space-2) var(--space-1); }
     .content { flex: 1; min-height: 0; min-width: 0; overflow: hidden; overscroll-behavior-x: none; position: relative; }
     .hold { height: 100%; min-height: 0; min-width: 0; overflow: hidden; }

@@ -67,11 +67,11 @@
     .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-body); color: var(--color-ink); }
     .txt.ph { color: var(--color-ink-3); }
     .go { display: flex; min-width: 0; }
-    .go :global(.gc) { flex: 1; min-width: 0; gap: var(--space-2); }
+    .go :global(.gc) { flex: 1; min-width: 0; }
+    .go :global(.gc .btn), .go :global(.gc .ui-group-btns) { flex: 1; min-width: 0; height: 52px; }
     .go :global(.gc .ctl) { height: 52px; font-size: 15px; }
-    .go :global(.gc .ctl-icon) { width: 52px; }
-    .go :global(.gc .ui-split), .go :global(.gc .ui-split .ui-group-btns) { height: 52px; flex: 1; min-width: 0; }
-    .go :global(.gc .ui-split .ui-group-btns > .ctl:last-child) { width: 44px; }
+    .go :global(.gc .int-btn) { width: 52px; }
+    .go :global(.gc .chev) { width: 44px; min-width: 44px; max-width: 44px; }
     .go :global(.gc svg) { width: 18px; height: 18px; }
     .tabs { display: flex; align-items: stretch; margin: 0 calc(-1 * var(--space-3)); }
     .tabs > :global(*) { flex: 1 1 0; min-width: 0; display: flex; }

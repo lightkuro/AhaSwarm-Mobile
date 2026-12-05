@@ -1,6 +1,5 @@
 <script lang="ts">
     import LXI from '@lucide/svelte/icons/x';
-    import LCopy from '@lucide/svelte/icons/copy';
     import LDices from '@lucide/svelte/icons/dices';
     import LStar from '@lucide/svelte/icons/star';
     import type { T2IParam } from '../../lib/api/types';
@@ -11,13 +10,12 @@
     import { ui } from '../../lib/state/ui.svelte';
     import { hasPermission } from '../../lib/api/swarm';
     import Recycle from '@lucide/svelte/icons/recycle';
-    import LRotateCcw from '@lucide/svelte/icons/rotate-ccw';
     import { Badge, InfoButton, Toggle, Slider, NumberInput, TextInput, Textarea, Dropdown, Button, IconButton, Field, FileInput, ImageInput } from '../ui';
 
     type Store = { values: Record<string, any>; toggles: Record<string, boolean>; set: (id: string, v: any) => void };
-    let { param, store }: { param: T2IParam; store?: Store } = $props();
+    let { param, store, bare = false }: { param: T2IParam; store?: Store; bare?: boolean } = $props();
     const st = $derived<Store>(store ?? paramState);
-    const id = $derived(`p-${param.id}`);
+    const id = $derived(`${bare ? 'ps' : 'p'}-${param.id}`);
     const changed = $derived(`${st.values[param.id]}` !== `${defaultFor(param)}`);
     const isMedia = $derived(['image', 'image_list', 'audio', 'audio_list', 'video', 'video_list'].includes(param.type));
 
@@ -113,20 +111,17 @@
     onfocusin={(e: FocusEvent) => { if (param.toggleable && !st.toggles[param.id] && !(e.target as HTMLElement).closest('.label, .enable')) { st.toggles[param.id] = true; } }}>
     <div class="label" role="group" oncontextmenu={(e: MouseEvent) => { e.preventDefault(); infoOpen = true; }}>
         <Field label={param.name} forId={id}>{#snippet children()}{/snippet}</Field>
-        <InfoButton bind:open={infoOpen} label={param.name}>
-            <div class="ui-dense mb-2 flex flex-wrap gap-1">
+        <InfoButton bind:open={infoOpen} label={param.name} text={plainDesc} copyId={param.id} resetDisabled={!changed} onreset={() => { st.values[param.id] = defaultFor(param); }}>
+            {#snippet actions()}
                 {#if !store && hasPermission('edit_params')}<Button icon={LStar} fill={starred ? 'currentColor' : 'none'} onclick={() => { infoOpen = false; paramState.toggleStarParam(param.id).catch(e => ui.error(e)); }}>{starred ? 'Unstar' : 'Star'}</Button>{/if}
-                <Button icon={LRotateCcw} disabled={!changed} onclick={() => { infoOpen = false; st.values[param.id] = defaultFor(param); }}>Reset</Button>
-                <Button icon={LCopy} onclick={() => { infoOpen = false; navigator.clipboard?.writeText(param.id); }}>Copy ID</Button>
-            </div>
-            {#each plainDesc.split('\n').filter(Boolean) as line}<p>{line}</p>{/each}
+            {/snippet}
         </InfoButton>
         {#if !store && presetState.overrides[param.id]}
             {@const o = presetState.overrides[param.id]}
             <Badge label="preset" tone="info" title="overridden by preset{o.names.length > 1 ? 's' : ''} {o.names.join(', ')}: {Array.isArray(o.value) ? o.value.join(', ') : o.value}" />
         {/if}
     </div>
-    {#if param.toggleable && param.type !== 'boolean'}
+    {#if param.toggleable && param.type !== 'boolean' && !bare}
         <span class="enable"><Toggle hideLabel label="Enable {param.name}" title="Enable {param.name}" checked={!!st.toggles[param.id]} onchange={(c: boolean) => (st.toggles[param.id] = c)} /></span>
     {/if}
 
@@ -152,7 +147,7 @@
     {:else if isChoice}
         <div class="row">
             <div class="grow"><Dropdown {id} searchable={param.type === 'model' || options.length > 6 ? true : undefined} ariaLabel={param.name} options={dropdownOptions} value={st.values[param.id]} placeholder="(none)" onchange={(v: string) => setVal(v)} /></div>
-            {#if param.id === 'aspectratio' && st.values['aspectratio'] === 'Custom'}
+            {#if !bare && param.id === 'aspectratio' && st.values['aspectratio'] === 'Custom'}
                 <Button title="Swap the width and the height" onclick={() => paramState.swapResolution()}>⇆</Button>
             {/if}
         </div>

@@ -63,6 +63,15 @@ const outputKind = (batchIndex: string | number, metadata: string | null) => {
     return { grid: i === -1, intermediate: i <= -10 || !!parseMetadata(metadata)?.extra['intermediate'] };
 };
 
+function applyJobMetadata(job: Job, raw: string | null | undefined): void {
+    if (!raw) return;
+    const parsed = parseMetadata(raw);
+    if (!parsed) return;
+    job.metadata = raw;
+    const seed = parsed.params?.seed;
+    if (seed != null && `${seed}` !== '' && `${seed}` !== '-1') job.seed = `${seed}`;
+}
+
 export interface Slot {
     key: string;
     index: number;
@@ -106,6 +115,14 @@ export interface Job {
     ratio?: string;
     key?: string;
     seedKey: string;
+    // snapshot of the request, for the queue info popover
+    input?: Record<string, any>;
+    // resolved seed from server metadata (gen_progress.metadata, then the image)
+    seed?: string;
+    // raw server metadata for the running gen (classic gen_progress.metadata)
+    metadata?: string | null;
+    // saved intermediate outputs (batch_index <= -10 or extra.intermediate), not live previews
+    intermediates: number;
     error?: string;
     handle?: WSHandle;
     // the connection dropped (page suspended in the background) while the server kept generating
@@ -479,6 +496,10 @@ class GenState {
             ratio: requestedRatio(input),
             key: JSON.stringify(Object.entries(input).filter(([k]) => k !== 'seed').sort(([a], [b]) => a.localeCompare(b))),
             seedKey: `${Number(seed) === -1 ? `random-${id}` : (seed ?? '')}|${input['variationseed'] ?? ''}`,
+            input: { ...input },
+            seed: '',
+            metadata: null,
+            intermediates: 0,
         };
         this.jobs.unshift(job);
         this.schedulePoll(2000);
@@ -514,6 +535,7 @@ class GenState {
                 const cur = m.gen_progress.current_percent ?? s.current;
                 trackSteps(s, cur);
                 s.current = cur;
+                applyJobMetadata(live, m.gen_progress.metadata);
                 if (m.gen_progress.preview) {
                     s.preview = m.gen_progress.preview;
                     this.livePreview = m.gen_progress.preview;
@@ -525,6 +547,7 @@ class GenState {
                     s.done = true;
                     s.preview = null;
                 }
+                applyJobMetadata(live, m.image.metadata);
                 // A message without a path must not become the current image (it would break the image views)
                 if (m.image.image) {
                     const out: OutputImage = {
@@ -537,6 +560,9 @@ class GenState {
                         set: imageSetKey(live.id, Number(m.image.batch_index), m.image.image, m.image.metadata),
                         ratio: Number(m.image.batch_index) === -1 ? undefined : live.ratio,
                     };
+                    if (out.intermediate) {
+                        live.intermediates++;
+                    }
                     if (!isPreview) {
                         this.outputs = capOutputs([out, ...this.outputs]);
                     }
@@ -616,7 +642,7 @@ class GenState {
         this.lastPreviewParams = null;
         if (on && !presetState.get('Preview')) {
             const lcm = (paramState.byId['loras']?.values ?? []).find(m => m.toLowerCase().includes('sdxl_lcm'));
-            if (lcm && confirm(`Generate Previews uses a preset named "Preview", which you don't have.\nYou have a LoRA named "${lcm}" - create an LCM Preview preset from it?`)) {
+            if (lcm && await ui.ask('Create an LCM Preview preset?', `Generate Previews uses a preset named "Preview", which you don't have.\nYou have a LoRA named "${lcm}" - create an LCM Preview preset from it?`, { confirmLabel: 'Create', danger: false })) {
                 try {
                     await api.addNewPreset('Preview', '(Auto-generated) LCM Preview Preset, used when "Generate Previews" is clicked',
                         { loras: lcm, loraweights: '1', steps: 4, cfgscale: 1, sampler: 'lcm', scheduler: 'normal' });
@@ -627,7 +653,7 @@ class GenState {
                     return;
                 }
             }
-            else if (!confirm('Generate Previews works best with a preset named "Preview" (eg an LCM or Turbo setup), which you don\'t have.\nGenerate previews with your current parameters anyway?')) {
+            else if (!(await ui.ask('Generate previews without a Preview preset?', 'Generate Previews works best with a preset named "Preview" (eg an LCM or Turbo setup), which you don\'t have.\nGenerate previews with your current parameters anyway?', { confirmLabel: 'Generate anyway', danger: false }))) {
                 return;
             }
         }
@@ -690,6 +716,56 @@ class GenState {
     setCurrent(src: string, metadata: string | null, batch = 'history'): void {
         this.current = { src, metadata, batch, jobId: 0, time: Date.now() };
         this.livePreview = null;
+    }
+
+    // classic removeImageBlockFromBatch: drop from the output list, not from disk
+    clearCurrent(): void {
+        this.current = null;
+    }
+
+    clearFromBatch(srcs: string[]): void {
+        const drop = new Set(srcs);
+        if (!drop.size) {
+            return;
+        }
+        if (this.current && drop.has(this.current.src)) {
+            const ord = this.ordered;
+            const i = ord.findIndex(o => o.src === this.current!.src);
+            let next: OutputImage | null = null;
+            for (let k = i - 1; k >= 0; k--) {
+                if (!drop.has(ord[k].src)) {
+                    next = ord[k];
+                    break;
+                }
+            }
+            if (!next) {
+                for (let k = i + 1; k < ord.length; k++) {
+                    if (!drop.has(ord[k].src)) {
+                        next = ord[k];
+                        break;
+                    }
+                }
+            }
+            this.current = next;
+        }
+        if (ui.fullView && drop.has(ui.fullView.src)) {
+            ui.fullView = null;
+        }
+        this.outputs = this.outputs.filter(o => !drop.has(o.src));
+    }
+
+    async interruptJob(job: Job): Promise<void> {
+        if (job.state !== 'running') {
+            return;
+        }
+        if (this.running.length <= 1) {
+            await this.interrupt(false);
+            return;
+        }
+        job.state = 'interrupted';
+        noteJobCompletion(job);
+        job.handle?.close();
+        this.refreshStatus();
     }
 
     async interrupt(allSessions = false): Promise<void> {
