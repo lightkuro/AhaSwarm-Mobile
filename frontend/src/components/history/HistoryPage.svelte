@@ -394,9 +394,11 @@
         return resolveUrl(fullSrc(f) + (mediaType(f.src) === 'image' ? '?preview=true' : ''));
     }
     function select(f: HistoryFile) {
-        gen.setCurrent(fullSrc(f), f.metadata);
-        // mobile: the browser covers the image, so picking one goes back to it
+        const image = mediaType(f.src) === 'image';
+        gen.setCurrent(fullSrc(f), f.metadata, 'history', ui.mobile && image ? thumb(f) : undefined);
+        // mobile: the browser covers the image, so picking one goes to it and leaves a way back
         if (ui.mobile) {
+            ui.backTo = fullSrc(f);
             ui.bottomOpen = false;
         }
     }

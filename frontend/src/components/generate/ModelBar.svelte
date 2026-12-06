@@ -17,7 +17,7 @@
         <Dropdown searchable id="model-select" ariaLabel="Model" options={modelOpts} value={paramState.values['model']} placeholder="Select a model…"
             onchange={(v: string) => selectModel(v)} />
     </div>
-    {#if rail && paramState.byId['loras']}<Button icon={LPlus} title="Add a LoRA" onclick={() => ui.openBottom('LoRA')}>LoRA</Button>{/if}
+    {#if rail && paramState.byId['loras']}<Button icon={LPlus} title="Add a LoRA" onclick={() => ui.pick('LoRA')}>LoRA</Button>{/if}
     {#if presetState.current.length}
         <div class="chips" role="group" aria-label="Current presets">
             {#each presetState.current as title (title)}

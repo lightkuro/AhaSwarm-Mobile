@@ -11,6 +11,10 @@
     import LChevronRight from '@lucide/svelte/icons/chevron-right';
     import LChevronDown from '@lucide/svelte/icons/chevron-down';
     import LWrench from '@lucide/svelte/icons/wrench';
+    import LArrowLeft from '@lucide/svelte/icons/arrow-left';
+    import LoraBar from './LoraBar.svelte';
+    import { paramState } from '../../lib/state/params.svelte';
+    import { Button } from '../ui';
     import { ui, type BottomTab } from '../../lib/state/ui.svelte';
     import { gen } from '../../lib/state/gen.svelte';
     import { imageToolItems } from '../../lib/state/imageTools';
@@ -18,9 +22,14 @@
     import { Icon, Menu, portal, type MenuItem } from '../ui';
     import { swipe, type SwipeInfo } from '../../lib/util/swipe';
 
-    const tab = $derived<MobileTab>(ui.paramsOpen ? 'params' : ui.batchOpen ? 'output' : ui.bottomOpen ? (ui.bottomTab === 'history' ? 'history' : 'more') : 'image');
+    // a picker sits over the tab it was opened from: the tab bar keeps showing that tab
+    const tab = $derived<MobileTab>(ui.paramsOpen ? 'params' : ui.batchOpen ? 'output' : ui.bottomOpen ? (ui.baseBottomTab === 'history' ? 'history' : 'more') : 'image');
+    const TAB_LABEL: Record<MobileTab, string> = { params: 'Params', image: 'Image', output: 'Output', history: 'History', more: 'More' };
+    const browserOpen = $derived(ui.bottomOpen || !!ui.picker);
 
     function show(next: MobileTab, browser?: BottomTab) {
+        ui.closePicker();
+        ui.backTo = null;
         ui.promptSheet = false;
         ui.paramsOpen = next === 'params';
         ui.batchOpen = next === 'output';
@@ -43,9 +52,33 @@
         }
     });
 
+    // a model is a single choice: taking one finishes the picker
+    let pickedFrom: unknown;
+    $effect(() => {
+        const open = ui.picker === 'Stable-Diffusion';
+        const model = paramState.values['model'];
+        untrack(() => {
+            if (!open) {
+                pickedFrom = undefined;
+            }
+            else if (pickedFrom === undefined) {
+                pickedFrom = model ?? '';
+            }
+            else if ((model ?? '') !== pickedFrom) {
+                ui.closePicker();
+            }
+        });
+    });
+    $effect(() => {
+        if (!ui.mobile) {
+            untrack(() => ui.closePicker());
+        }
+    });
+
     $effect(() => {
         if (ui.page !== 'generate') {
             untrack(() => {
+                ui.closePicker();
                 ui.paramsOpen = false;
                 ui.batchOpen = false;
                 ui.promptSheet = false;
@@ -201,6 +234,9 @@
         <!-- the swipes have no other sign on screen: each edge tab opens the same sheet -->
         <button type="button" class="edge left" aria-label="Open Parameters" onclick={() => show('params')}><Icon icon={LChevronRight} /></button>
         <button type="button" class="edge right" aria-label="Open Output" onclick={() => show('output')}><Icon icon={LChevronLeft} /></button>
+        {#if tab === 'image' && ui.backTo && ui.backTo === gen.current?.src}
+            <button type="button" class="ctl backchip" onclick={() => show('history')}><Icon icon={LArrowLeft} /><span>History</span></button>
+        {/if}
         {#if idle && toolItems.length}
             <div class="tools">
                 <Menu items={toolItems} label="Image tools">
@@ -219,8 +255,18 @@
     <ScreenPanel bind:open={ui.batchOpen} title="Output" side="right" instant prewarm={warm} shift={sheetWhich === 'batch' ? sheetShift : null} dragging={sheetDrag && sheetWhich === 'batch'} ondrag={dragOf('batch')} ondragend={dragEndOf('batch')}>
         <BatchPanel />
     </ScreenPanel>
-    <div class="browser" class:open={ui.bottomOpen} use:portal inert={!ui.bottomOpen} aria-hidden={!ui.bottomOpen}>
-        <BottomBar open={ui.bottomOpen} />
+    <div class="browser" class:open={browserOpen} class:picking={!!ui.picker} use:portal inert={!browserOpen} aria-hidden={!browserOpen}>
+        {#if ui.picker}
+            <header class="pick">
+                <button type="button" class="ctl ctl-ghost" onclick={() => ui.closePicker()}><Icon icon={LArrowLeft} /><span>{TAB_LABEL[tab]}</span></button>
+                <h2>{ui.picker === 'LoRA' ? 'Add LoRAs' : 'Pick a model'}</h2>
+                {#if ui.picker === 'LoRA'}<Button variant="primary" onclick={() => ui.closePicker()}>Done{paramState.loras.length ? ` · ${paramState.loras.length}` : ''}</Button>{/if}
+            </header>
+            {#if ui.picker === 'LoRA'}
+                <div class="picked">{#if paramState.loras.length}<LoraBar add={false} />{:else}<span class="hint">Tap a LoRA to add it. Tap it again to remove it.</span>{/if}</div>
+            {/if}
+        {/if}
+        <div class="bb"><BottomBar open={browserOpen} /></div>
     </div>
     <PromptSheet />
 {/if}
@@ -238,6 +284,15 @@
     .edge :global(svg) { width: 16px; height: 16px; }
     .tools { position: absolute; top: var(--space-2); right: var(--space-2); z-index: 3; }
     .tools .ctl { gap: var(--space-2); }
-    .browser { position: fixed; top: var(--app-top, 0px); left: 0; right: 0; height: calc(100dvh - var(--app-top, 0px) - var(--dock-h, 0px)); z-index: 30; overflow: hidden; background: var(--color-panel); }
+    .backchip { position: absolute; top: var(--space-2); left: var(--space-2); z-index: 3; gap: var(--space-2); background: var(--color-float-btn); color: var(--color-ink); box-shadow: var(--shadow-float); }
+    .browser { position: fixed; top: var(--app-top, 0px); left: 0; right: 0; height: calc(100dvh - var(--app-top, 0px) - var(--dock-h, 0px)); z-index: 30; display: flex; flex-direction: column; overflow: hidden; background: var(--color-panel); }
+    /* over an open Params or Output sheet, which share this layer */
+    .browser.picking { z-index: 32; }
+    .bb { flex: 1; min-height: 0; }
+    .pick { flex: none; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); box-shadow: 0 1px 0 var(--color-hover); }
+    .pick .ctl { gap: var(--space-2); }
+    .pick h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-body); font-weight: 600; text-align: center; }
+    .picked { flex: none; max-height: 112px; overflow-y: auto; padding: var(--space-1) var(--space-3); box-shadow: 0 1px 0 var(--color-hover); }
+    .hint { display: block; padding: var(--space-2) 0; font-size: var(--text-small); color: var(--color-ink-2); }
     .browser:not(.open) { visibility: hidden; pointer-events: none; }
 </style>

@@ -24,6 +24,7 @@
         oncontextmenu,
         onlongpress,
         ontitleclick,
+        mark = null,
         overlay,
         extra,
         actions,
@@ -52,6 +53,8 @@
         // touch: iOS never fires contextmenu, so a hold opens the same menu
         onlongpress?: (x: number, y: number) => void;
         ontitleclick?: (e: MouseEvent) => void;
+        // what a tap on the card does, or has done ("Add" / "Added")
+        mark?: { label: string; on: boolean } | null;
         overlay?: Snippet;
         extra?: Snippet;
         actions?: Snippet;
@@ -84,5 +87,6 @@
     {#if actions}<div class="acts">{@render actions()}</div>{/if}
     {#if detail}<span class="cols">{@render detail()}</span>
     {:else if cols.length}<span class="cols">{#each cols as c, i (i)}<span>{c}</span>{/each}</span>{/if}
+    {#if mark}<span class="mark" class:on={mark.on} aria-hidden="true">{mark.label}</span>{/if}
     {#if overlay}<div class="info">{@render overlay()}</div>{/if}
 </div>

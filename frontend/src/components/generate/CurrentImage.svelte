@@ -17,6 +17,19 @@
     const cur = $derived(gen.current);
     const src = $derived(cur ? resolveUrl(cur.src) : '');
     const kind = $derived(cur ? mediaType(cur.src) : 'image');
+    // the thumbnail the page already holds stands in until the full image has loaded
+    let ready = $state('');
+    const shown = $derived(cur?.thumb && ready !== src ? cur.thumb : src);
+    $effect(() => {
+        const full = src;
+        if (!cur?.thumb || !full) {
+            return;
+        }
+        const im = new Image();
+        im.onload = im.onerror = () => { ready = full; };
+        im.src = full;
+        return () => { im.onload = im.onerror = null; };
+    });
     const isData = $derived(!!cur?.src?.startsWith('data:'));
     const showPreview = $derived(!!gen.livePreview && gen.running.length > 0 && (batchSettings.values.autoSwapPreviews || !gen.current));
     const actionsAbove = $derived(ui.mobile || ui.settings.imageActions === 'above-metadata');
@@ -71,7 +84,8 @@
                     <AudioPlayer {src} label={fileName(cur.src)} />
                 {:else}
                     <button class="imgbtn" onclick={() => (ui.fullView = { src: cur.src, metadata: cur.metadata })}>
-                        <img src={src} alt={fileName(cur.src)} onload={(e) => { const i = e.currentTarget as HTMLImageElement; if (i.naturalWidth && i.naturalHeight) ar = i.naturalWidth / i.naturalHeight; }} />
+                        <!-- a fresh element per image: a reused one keeps painting the last picture until the next has loaded -->
+                        {#key cur.thumb ? cur.src : ''}<img src={shown} alt={fileName(cur.src)} onload={(e) => { const i = e.currentTarget as HTMLImageElement; if (i.naturalWidth && i.naturalHeight) ar = i.naturalWidth / i.naturalHeight; }} />{/key}
                     </button>
                 {/if}
             {/if}

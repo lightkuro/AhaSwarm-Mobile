@@ -27,7 +27,7 @@
     const prompt = $derived(`${paramState.values['prompt'] ?? ''}`.replace(/\s+/g, ' ').trim());
     const browsers = $derived(bottomTabs().filter(t => t.id !== 'history'));
     const showHistory = $derived(hasPermission('view_image_history'));
-    const moreLabel = $derived(tab === 'more' ? (browsers.find(t => t.id === ui.bottomTab)?.label ?? 'More') : 'More');
+    const moreLabel = $derived(tab === 'more' ? (browsers.find(t => t.id === ui.baseBottomTab)?.label ?? 'More') : 'More');
     // inputs to the next generation, reachable without leaving the current tab
     let promptFiles = $state<HTMLInputElement>();
     let initFile = $state<HTMLInputElement>();
@@ -37,8 +37,8 @@
     const canModels = $derived(hasPermission('fundamental_model_access'));
     const addItems = $derived<MenuItem[]>([
         ...(canModels ? [
-            { id: 'model', label: model || 'Pick a model…', icon: LBox, onselect: () => onshow('more', 'Stable-Diffusion') },
-            ...(paramState.byId['loras'] ? [{ id: 'lora', label: paramState.loras.length ? `LoRAs (${paramState.loras.length})` : 'Add LoRA', icon: LLayers, onselect: () => onshow('more', 'LoRA') }] : []),
+            { id: 'model', label: model || 'Pick a model…', icon: LBox, onselect: () => ui.pick('Stable-Diffusion') },
+            ...(paramState.byId['loras'] ? [{ id: 'lora', label: paramState.loras.length ? `LoRAs (${paramState.loras.length})` : 'Add LoRA', icon: LLayers, onselect: () => ui.pick('LoRA') }] : []),
             { separator: true },
         ] : []),
         ...(paramState.byId['promptimages'] ? [{ id: 'pimg', label: 'Add prompt image', icon: LImagePlus, onselect: () => promptFiles?.click() }] : []),
@@ -50,7 +50,7 @@
         paramState.values['promptimages'] = list;
     }
     const moreItems = $derived<MenuItem[]>([
-        ...browsers.map(t => ({ id: t.id, label: t.label, checked: tab === 'more' && ui.bottomTab === t.id, onselect: () => onshow('more', t.id) })),
+        ...browsers.map(t => ({ id: t.id, label: t.label, checked: tab === 'more' && ui.baseBottomTab === t.id, onselect: () => onshow('more', t.id) })),
         { separator: true },
         ...imageToolItems(),
     ]);

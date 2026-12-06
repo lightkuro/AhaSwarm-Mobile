@@ -31,6 +31,14 @@ The tab bar has Params, Image, Output, History and More. The active tab is deriv
 
 More is a `Menu` of the other browsers (`bottomTabs()` in `lib/state/bottomTabs.ts`, shared with the desktop tab row), then Image Editor and Compare. While a browser from it is open, the tab shows that browser's name.
 
+### Pickers and the way back
+
+Choosing a model or adding LoRAs is a side trip from the tab you are on, so it does not change tab. `ui.pick(tab)` (the `+ LoRA` button, the `+` menu's model and LoRA rows, Add LoRA in the prompt menu) opens that browser as a sheet over the current tab: the tab bar keeps showing where you were, and a header has a back button named after that tab and a title. The LoRA picker also has Done with the count and lists the added LoRAs with their weights (`LoraBar`); the model picker closes itself once a model is taken. Any tab in the dock leaves the picker too. On desktop `ui.pick` is `ui.openBottom`. `ui.baseBottomTab` is the browser tab underneath an open picker.
+
+Cards in the model browsers have no button for their main action, so on mobile the picture carries a mark saying what a tap does or has done: `+ Add` / `✓ Added` for LoRAs, embeddings and wildcards, `Use` / `✓ In use` for models and VAEs (`BrowserCard` `mark`).
+
+A tap on a History image goes to the Image tab and leaves a `← History` button on the image (`ui.backTo`), which returns to History at the same scroll position. It goes away once you move by tab or the image changes.
+
 Tab taps switch instantly (`ScreenPanel` `instant`): a tab is pressed dozens of times a session, so the slide is reserved for the finger-tracked swipe.
 
 ### Prompt
@@ -78,7 +86,7 @@ Filter rows on History, Models, Presets and Simple are a full-width search plus 
 
 History on mobile:
 
-- tapping an image makes it current and returns to the Image tab
+- tapping an image makes it current and goes to the Image tab, which shows a button back to History. The thumbnail the grid already holds stands in until the full image has loaded (`OutputImage.thumb`), in a fresh `<img>`, so the previous picture is never shown in between
 - holding one opens the image menu (`BrowserCard` `onlongpress`; iOS never fires `contextmenu`). On mobile the less used actions (`RARE_ON_PHONE` in `lib/state/imageMenu.ts`) fold into a More submenu so the menu fits without scrolling and Delete is always its last visible row. A menu opened at a point slides up to fit (`placePopover`)
 - the per-thumbnail star and delete buttons are not shown; Select mode does bulk star and delete, and a starred image keeps a small marker
 
