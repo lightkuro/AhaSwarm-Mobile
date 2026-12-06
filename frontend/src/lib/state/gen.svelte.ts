@@ -84,6 +84,8 @@ export interface Slot {
     steps: number;
     preview: string | null;
     done: boolean;
+    // a step count has been seen for this slot, so a gap without one is between stages, not the start
+    seen?: boolean;
 }
 
 // the server sends only value / max for the running node; max is recovered from the size of one increment
@@ -100,10 +102,23 @@ function trackSteps(s: Slot, cur: number): void {
         }
     }
     s.step = s.steps ? Math.min(s.steps, Math.round(cur * s.steps)) : 0;
+    if (s.steps) {
+        s.seen = true;
+    }
 }
 
 export function stepLabel(s: Slot): string {
     return s.steps ? `${s.step}/${s.steps}` : '';
+}
+
+// how far a slot is, 0 to 1. the server's overall figure counts workflow nodes done, so it is most of the way
+// there before the first sampling step and then stands still: the steps of the running node are the progress shown
+export function slotShown(s: Slot): number {
+    return s.steps ? s.current : 0;
+}
+
+export function slotLabel(s: Slot): string {
+    return stepLabel(s) || (s.seen ? 'Working' : 'Starting');
 }
 
 export interface Job {
@@ -222,7 +237,9 @@ class GenState {
         }
         const overall = slots.reduce((a, s) => a + s.overall, 0) / slots.length;
         const current = slots.reduce((a, s) => a + s.current, 0) / slots.length;
-        return { overall, current, count: slots.length };
+        const shown = slots.reduce((a, s) => a + slotShown(s), 0) / slots.length;
+        const label = slots.length === 1 ? slotLabel(slots[0]) : slots.some(s => s.steps) ? `${Math.round(shown * 100)}%` : slots.some(s => s.seen) ? 'Working' : 'Starting';
+        return { overall, current, shown, label, count: slots.length };
     });
 
     // a disconnect in this window after Update and Restart is treated as an update

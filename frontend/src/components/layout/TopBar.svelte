@@ -93,7 +93,7 @@
             case 'queued': return 'Loading';
             case 'error': return 'Error';
             case 'running': {
-                const pct = gen.running.every(j => j.detached) || !gen.progress ? 'On server' : `${Math.round(gen.progress.overall * 100)}%`;
+                const pct = gen.running.every(j => j.detached) || !gen.progress ? 'On server' : gen.progress.label;
                 return gen.running.length > 1 ? `${gen.running.length} · ${pct}` : pct;
             }
             default: return 'Warning';
@@ -186,7 +186,7 @@
     <span class="classic-wide"><Button variant="ghost" icon={LExternalLink} onclick={() => (openExternal(`${swarmRoot}Text2Image`))}>Classic UI</Button></span>
     <span class="classic-narrow"><IconButton icon={LExternalLink} label="Classic UI" onclick={() => (openExternal(`${swarmRoot}Text2Image`))} /></span>
     {/if}
-    {#if gen.progress}<div class="bar"><ProgressBar value={gen.progress.overall} hideLabel ariaLabel="Generating" /></div>{/if}
+    {#if gen.progress}<div class="bar"><ProgressBar value={gen.progress.shown} hideLabel ariaLabel="Generating" /></div>{/if}
     {/if}
 </header>
 
