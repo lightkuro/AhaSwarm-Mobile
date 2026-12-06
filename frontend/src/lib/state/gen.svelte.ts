@@ -16,6 +16,8 @@ export interface OutputImage {
     time: number;
     // output Intermediate Images: a stage before the final image (eg before the refiner)
     intermediate?: boolean;
+    // a small copy the page already has, shown while the full image loads
+    thumb?: string;
     // the mini grid of all images, sent after a multi-image generation
     grid?: boolean;
     set?: string;
@@ -810,8 +812,8 @@ class GenState {
         }
     }
 
-    setCurrent(src: string, metadata: string | null, batch = 'history'): void {
-        this.current = { src, metadata, batch, jobId: 0, time: Date.now() };
+    setCurrent(src: string, metadata: string | null, batch = 'history', thumb?: string): void {
+        this.current = { src, metadata, batch, jobId: 0, time: Date.now(), thumb };
         this.livePreview = null;
     }
 

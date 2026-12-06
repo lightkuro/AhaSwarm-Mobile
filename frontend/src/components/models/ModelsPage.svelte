@@ -222,6 +222,13 @@
         }
     }
 
+    // mobile: a card has no button for its main action, so the picture says what a tap does
+    function tapMark(m: ModelInfo): { label: string; on: boolean } {
+        const on = isActive(m);
+        const single = subtype === 'Stable-Diffusion' || subtype === 'VAE';
+        return { label: on ? (single ? '✓ In use' : '✓ Added') : (single ? 'Use' : '+ Add'), on };
+    }
+
     // classic browser click callbacks
     function use(m: ModelInfo) {
         switch (subtype) {
@@ -349,7 +356,7 @@
                             subtitle={wc ? (m.name.includes('/') ? m.name.slice(0, m.name.lastIndexOf('/')) : '') : (m.author ? `by ${m.author}` : '')}
                             facts={isCards && !wc ? modelFacts(m, subtype, viewFormat.startsWith('Small') ? 'small' : 'card') : []}
                             description={wc ? (isCards ? wildcardPreview(m.raw) : '') : (isCards && strip(m.description) ? descriptionHtml(m.description) : '')} html={!wc}
-                            selected={isActive(m)} onclick={() => use(m)}
+                            selected={isActive(m)} onclick={() => use(m)} mark={ui.mobile ? tapMark(m) : null}
                             ontitleclick={() => (selected = m)}
                             oncontextmenu={canEditWc ? (e: MouseEvent) => openWcMenu(m, e) : undefined}
                             ontileclick={(e: MouseEvent) => { if (isListFormat(viewFormat) && !(e.target as HTMLElement).closest('button, a, .desc')) use(m); }}>

@@ -4,6 +4,8 @@
     import { batchSettings } from '../../lib/state/batch.svelte';
     import { ui } from '../../lib/state/ui.svelte';
     import { imageActionOn } from '../../lib/state/imageMenu';
+    import { imgNav } from '../../lib/state/imgNav.svelte';
+    import { standIn } from '../../lib/util/standIn.svelte';
     import { resolveUrl } from '../../lib/api/client';
     import { mediaType, fileName } from '../../lib/util/metadata';
     import { readFileMetadata } from '../../lib/util/fileMeta';
@@ -17,10 +19,22 @@
     const cur = $derived(gen.current);
     const src = $derived(cur ? resolveUrl(cur.src) : '');
     const kind = $derived(cur ? mediaType(cur.src) : 'image');
+    // the thumbnail the page already holds stands in until the full image has loaded
+    const shown = standIn(() => src, () => cur?.thumb);
     const isData = $derived(!!cur?.src?.startsWith('data:'));
     const showPreview = $derived(!!gen.livePreview && gen.running.length > 0 && (batchSettings.values.autoSwapPreviews || !gen.current));
     const actionsAbove = $derived(ui.mobile || ui.settings.imageActions === 'above-metadata');
     let dropping = $state(false);
+    let stage: HTMLDivElement | undefined = $state();
+    // phone: a swipe on the picture pages through its list, and the new one slides in from that side
+    const pages = $derived(ui.mobile && !!cur && !showPreview && imgNav.count > 1);
+    $effect(() => {
+        const e = imgNav.entered;
+        if (!e || !stage || ui.fullView || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            return;
+        }
+        stage.animate([{ transform: `translateX(${e.dir > 0 ? 45 : -45}%)`, opacity: 0.2 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' });
+    });
     let ar = $state(1), sw = $state(0), sh = $state(0);
     const side = $derived(ar <= 1.2);
     const ov = $derived.by(() => {
@@ -61,7 +75,8 @@
 <section class="cur" class:dropping data-img-nav aria-label="Current image" {ondrop}
     ondragover={(e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); dropping = true; } }} ondragleave={() => (dropping = false)}>
     <div class="body" class:side>
-        <div class="stage" class:cover={ui.settings.imageFit === 'cover'} class:idle={!cur && !showPreview} bind:clientWidth={sw} bind:clientHeight={sh}>
+        <div class="stage" class:cover={ui.settings.imageFit === 'cover'} class:idle={!cur && !showPreview} class:settle={imgNav.settling} bind:this={stage} bind:clientWidth={sw} bind:clientHeight={sh}
+            data-img-pages={pages ? '' : undefined} style:transform={pages && imgNav.drag ? `translateX(${imgNav.drag}px)` : undefined} ontransitionend={() => (imgNav.settling = false)}>
             {#if showPreview}
                 <img src={gen.livePreview} alt="Live preview" />
             {:else if cur}
@@ -71,7 +86,8 @@
                     <AudioPlayer {src} label={fileName(cur.src)} />
                 {:else}
                     <button class="imgbtn" onclick={() => (ui.fullView = { src: cur.src, metadata: cur.metadata })}>
-                        <img src={src} alt={fileName(cur.src)} onload={(e) => { const i = e.currentTarget as HTMLImageElement; if (i.naturalWidth && i.naturalHeight) ar = i.naturalWidth / i.naturalHeight; }} />
+                        <!-- a fresh element per image: a reused one keeps painting the last picture until the next has loaded -->
+                        {#key cur.thumb ? cur.src : ''}<img src={shown.src} alt={fileName(cur.src)} onload={(e) => { const i = e.currentTarget as HTMLImageElement; if (i.naturalWidth && i.naturalHeight) ar = i.naturalWidth / i.naturalHeight; }} />{/key}
                     </button>
                 {/if}
             {/if}
@@ -107,6 +123,7 @@
     .over { position: absolute; z-index: 2; }
     .edit { position: absolute; z-index: 2; top: var(--space-2); right: var(--space-2); display: flex; align-items: center; gap: var(--space-1); }
     .dropping { background: var(--color-control-active); }
+    .stage.settle { transition: transform 160ms ease-out; }
     .meta { min-height: 0; overflow: auto; }
     /* portrait / square image and room for it: metadata column to the right; otherwise (landscape or narrow) below */
     @container (min-width: 440px) {

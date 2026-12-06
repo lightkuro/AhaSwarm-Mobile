@@ -96,3 +96,8 @@
     .bf-cards .tile:has(> .info) .desc { padding-right: 46px; }
     .bf-cards .desc .ui-kv dd { white-space: normal; overflow-wrap: anywhere; }
 }
+
+/* mobile cards: what a tap does, on the picture */
+.bf .mark { position: absolute; top: calc(var(--space-2) + 4px); left: calc(var(--space-2) + 4px); z-index: 3; padding: 2px 7px; border-radius: var(--radius-full); background: rgb(0 0 0 / 0.66); color: #fff; font-size: 11px; font-weight: 600; line-height: 1.5; white-space: nowrap; pointer-events: none; }
+.bf .mark.on { background: var(--color-accent); color: var(--color-on-accent, #fff); }
+.bf-list .mark, .bf-details .mark { display: none; }

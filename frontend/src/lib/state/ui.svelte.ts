@@ -202,6 +202,11 @@ class UiState {
     batchOpen = $state(false);
     bottomOpen = $state(false);
     promptSheet = $state(false);
+    // mobile: a browser opened over the current tab to choose something for it; closing returns there
+    picker = $state<BottomTab | null>(null);
+    private pickerPrev: BottomTab = 'history';
+    // mobile: the image a tap in History jumped to, so the image screen can offer the way back
+    backTo = $state<string | null>(null);
     mobile = $state(typeof matchMedia === 'function' && matchMedia(MOBILE_MQ).matches);
     portrait = $state(typeof matchMedia === 'function' && matchMedia(PORTRAIT_MQ).matches);
     historyPath = $state<string | null>(null);
@@ -308,6 +313,31 @@ class UiState {
         this.bottomTab = tab;
         save('bottomTab', tab);
         this.syncHash();
+    }
+
+    // choose a model or LoRA for the parameters: a sheet on mobile, the bottom browser on desktop
+    pick(tab: BottomTab): void {
+        if (!this.mobile) {
+            this.openBottom(tab);
+            return;
+        }
+        if (!this.picker) {
+            this.pickerPrev = this.bottomTab;
+        }
+        this.promptSheet = false;
+        this.showBottom(tab);
+        this.picker = tab;
+    }
+    closePicker(): void {
+        if (!this.picker) {
+            return;
+        }
+        this.picker = null;
+        this.showBottom(this.pickerPrev);
+    }
+    // the browser tab under an open picker
+    get baseBottomTab(): BottomTab {
+        return this.picker ? this.pickerPrev : this.bottomTab;
     }
 
     // bumped by openBottom; the generate page expands its browser pane on change

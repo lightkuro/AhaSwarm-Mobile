@@ -69,7 +69,7 @@
                 </Chip>
             </span>
         {/each}
-        {#if add && !loras.length}<Button variant="ghost" icon={LPlus} onclick={() => ui.openBottom('LoRA')}>Add LoRA</Button>{/if}
+        {#if add && !loras.length}<Button variant="ghost" icon={LPlus} onclick={() => ui.pick('LoRA')}>Add LoRA</Button>{/if}
     </div>
 {/if}
 

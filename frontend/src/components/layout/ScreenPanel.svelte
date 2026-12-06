@@ -128,7 +128,7 @@
 {#if shown}
     <div class="wrap" class:left={side === 'left'} class:right={side === 'right'} class:live use:portal role="presentation" inert={!live} aria-hidden={!live} onkeydown={keydown}>
         <div class="edge-bar" class:show={dragging} aria-hidden="true" style="transform: translate3d({tx}vw, 0, 0)"></div>
-        <div bind:this={panel} class="panel" class:dragging class:instant={instant && shift == null} role="dialog" aria-modal={live} aria-label={title} tabindex="-1" style="transform: translate3d({tx}vw, 0, 0)" use:swipe={{ onmove: ondrag, onend: ondragend, enabled: live && !!ondrag, only: 'x' }} ontransitionend={ended}>
+        <div bind:this={panel} class="panel" class:dragging class:instant={instant && shift == null} role="dialog" aria-modal={live} aria-label={title} tabindex="-1" style="transform: translate3d({tx}vw, 0, 0)" use:swipe={{ onmove: ondrag, onend: ondragend, enabled: live && !!ondrag, only: 'x', guardEdge: true }} ontransitionend={ended}>
             <div class="body">{@render children()}</div>
         </div>
     </div>

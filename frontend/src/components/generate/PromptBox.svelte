@@ -301,7 +301,7 @@
         { separator: true },
         { label: 'Other...', title: 'Start a "<" prompt syntax tag and list the options', onselect: () => insertText(' <') },
         { separator: true },
-        { label: 'Add LoRA…', icon: LLayers, disabled: !paramState.byId['loras'], title: 'Open the LoRAs browser', onselect: () => ui.openBottom('LoRA') },
+        { label: 'Add LoRA…', icon: LLayers, disabled: !paramState.byId['loras'], title: 'Open the LoRAs browser', onselect: () => ui.pick('LoRA') },
     ]);
     const loras = $derived(paramState.byId['loras'] ? paramState.loras : []);
 </script>

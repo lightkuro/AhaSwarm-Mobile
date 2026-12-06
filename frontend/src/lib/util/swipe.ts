@@ -6,9 +6,13 @@ export type SwipeInfo = {
     dy: number;
     vx: number;
     vy: number;
+    // where the finger came down, and whether that was at the side of the screen
+    target: Element | null;
+    edge: boolean;
 };
 
-const IGNORE = 'input, textarea, select, option, [contenteditable]:not([contenteditable="false"]), .ed, .ui-modal, .ui-slider, [role=slider], [data-no-swipe]';
+const IGNORE = 'input, textarea, select, option, [contenteditable]:not([contenteditable="false"]), .ed, .ui-modal, .ui-slider, [role=slider]';
+const OPT_OUT = '[data-no-swipe]';
 const AXIS = 8;
 const THRESHOLD = 56;
 const VEL_MS = 80;
@@ -23,6 +27,8 @@ export type SwipeOptions = {
     only?: 'x' | 'y';
     // capture a downward swipe only when the scroll area is already at the top
     overscroll?: 'top';
+    // take touches at the side of the screen away from the browser, so its back swipe does not run with ours
+    guardEdge?: boolean;
 };
 
 function closestScrollable(el: Element | null, axis: 'x' | 'y'): Element | null {
@@ -68,6 +74,9 @@ function dirOf(dx: number, dy: number, axis?: 'x' | 'y' | null): SwipeDir {
 }
 
 const EDGE = 32;
+const GUARD = 24;
+const atSide = (x: number) => x <= GUARD || x >= window.innerWidth - GUARD;
+const TAP_MS = 600;
 
 // horizontal / vertical swipes, ignored on inputs, editors, and matching scroll
 export function swipe(node: HTMLElement, opts: SwipeOptions = {}) {
@@ -85,6 +94,10 @@ export function swipe(node: HTMLElement, opts: SwipeOptions = {}) {
     let samples: { t: number; x: number; y: number }[] = [];
     let t0 = 0;
     let listening = false;
+    let guarded = false;
+    let tapFrom: { x: number; y: number; t: number; el: Element | null } | null = null;
+    let manual: Element | null = null;
+    let manualY = 0;
 
     function velocity() {
         const now = performance.now();
@@ -118,7 +131,7 @@ export function swipe(node: HTMLElement, opts: SwipeOptions = {}) {
     function info(): SwipeInfo {
         const dx = x1 - x0;
         const dy = y1 - y0;
-        return { dir: dirOf(dx, dy, axis), dx, dy, ...velocity() };
+        return { dir: dirOf(dx, dy, axis), dx, dy, ...velocity(), target: start, edge: fromEdge };
     }
 
     function unlisten() {
@@ -160,6 +173,20 @@ export function swipe(node: HTMLElement, opts: SwipeOptions = {}) {
         axis = null;
         samples = [];
         t0 = 0;
+        guarded = false;
+        manual = null;
+    }
+
+    // a guarded touch gets no scroll from the browser, so one that turns out to be a scroll is moved by hand
+    function release(y: number) {
+        const sc = guarded ? closestScrollable(start, 'y') : null;
+        if (!sc) {
+            reset();
+            return;
+        }
+        manual = sc;
+        manualY = y;
+        done = true;
     }
 
     function finish() {
@@ -177,6 +204,10 @@ export function swipe(node: HTMLElement, opts: SwipeOptions = {}) {
         if (t?.closest?.(IGNORE)) {
             return false;
         }
+        // an area that opts out still gives up the side of the screen, or the browser's back swipe runs there instead
+        if (t?.closest?.(OPT_OUT) && !(current.guardEdge && atSide(x))) {
+            return false;
+        }
         pid = id;
         x0 = x1 = x;
         y0 = y1 = y;
@@ -192,6 +223,15 @@ export function swipe(node: HTMLElement, opts: SwipeOptions = {}) {
     }
 
     function track(x: number, y: number, ev?: { preventDefault(): void; cancelable?: boolean }, pointerId?: number) {
+        if (manual) {
+            // pointer and touch events both report the move: scroll on the touch one only
+            if (pointerId === undefined) {
+                manual.scrollTop -= y - manualY;
+                manualY = y;
+                ev?.preventDefault();
+            }
+            return;
+        }
         if (pid === -1 || done) {
             return;
         }
@@ -208,22 +248,22 @@ export function swipe(node: HTMLElement, opts: SwipeOptions = {}) {
             const dir = dirOf(dx, dy);
             axis = adx > ady ? 'x' : 'y';
             if (current.only && current.only !== axis) {
-                reset();
+                release(y);
                 return;
             }
             const sc = closestScrollable(start, axis);
             if (current.overscroll === 'top' && axis === 'y') {
                 if (dir === 'up' && sc) {
-                    reset();
+                    release(y);
                     return;
                 }
                 if (dir === 'down' && sc && canScroll(sc, 'down')) {
-                    reset();
+                    release(y);
                     return;
                 }
             }
             else if (sc && canScroll(sc, dir)) {
-                reset();
+                release(y);
                 return;
             }
             // only block edge back-nav once this is clearly a horizontal swipe
@@ -278,6 +318,30 @@ export function swipe(node: HTMLElement, opts: SwipeOptions = {}) {
             return;
         }
         begin(t.identifier, t.clientX, t.clientY, e.target);
+        // the pointer event usually began this gesture already: guard it only when this is that same touch
+        const same = pid !== -1 && !captured && Math.abs(t.clientX - x0) < 2 && Math.abs(t.clientY - y0) < 2;
+        if (current.guardEdge && same && atSide(t.clientX) && e.touches.length === 1 && e.cancelable) {
+            e.preventDefault();
+            guarded = true;
+            tapFrom = { x: t.clientX, y: t.clientY, t: performance.now(), el: start };
+        }
+    }
+
+    // the browser drops the click of a guarded touch, so a tap is passed on by hand
+    function guardEnd(e: TouchEvent) {
+        const g = tapFrom;
+        if (!g || e.touches.length) {
+            return;
+        }
+        tapFrom = null;
+        if (e.cancelable) {
+            e.preventDefault();
+        }
+        const t = e.changedTouches[0];
+        if (e.type !== 'touchend' || !t || performance.now() - g.t > TAP_MS || Math.abs(t.clientX - g.x) >= AXIS || Math.abs(t.clientY - g.y) >= AXIS) {
+            return;
+        }
+        g.el?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, clientX: t.clientX, clientY: t.clientY }));
     }
 
     function touchMove(e: TouchEvent) {
@@ -306,7 +370,9 @@ export function swipe(node: HTMLElement, opts: SwipeOptions = {}) {
     const touchMoveListen = { capture: true, passive: false } as const;
     node.setAttribute('data-swipe', '');
     node.addEventListener('pointerdown', down, listen);
-    node.addEventListener('touchstart', touchStart, listen);
+    node.addEventListener('touchstart', touchStart, touchMoveListen);
+    node.addEventListener('touchend', guardEnd, touchMoveListen);
+    node.addEventListener('touchcancel', guardEnd, touchMoveListen);
 
     return {
         update(o: SwipeOptions) {
@@ -316,6 +382,8 @@ export function swipe(node: HTMLElement, opts: SwipeOptions = {}) {
             node.removeAttribute('data-swipe');
             node.removeEventListener('pointerdown', down, listen);
             node.removeEventListener('touchstart', touchStart, listen);
+            node.removeEventListener('touchend', guardEnd, listen);
+            node.removeEventListener('touchcancel', guardEnd, listen);
             reset();
         },
     };
