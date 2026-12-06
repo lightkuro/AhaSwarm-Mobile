@@ -24,4 +24,8 @@
     .negtoggle::after { content: ''; position: absolute; inset: -8px 0; }
     .image-input .clear::after { content: ''; position: absolute; inset: -12px; }
     .bf img, .card img { -webkit-touch-callout: none; }
+    /* a parameter's label line stays slim: its info button and switch keep a tall hit area without a tall row */
+    .param > .label .ctl-icon, .param > .label .ctl-ghost { position: relative; width: 28px; height: 28px; padding: 0; }
+    .param > .label .ctl-icon::after, .param > .label .ctl-ghost::after { content: ''; position: absolute; inset: -8px -8px 0; }
+    .param > .label .ui-toggle { height: 28px; }
 }

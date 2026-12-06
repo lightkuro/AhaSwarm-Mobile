@@ -1,6 +1,6 @@
 import { api, hasPermission, outputPrefix } from '../api/swarm';
 import type { CurrentStatus, GenWSMessage } from '../api/types';
-import { resolveUrl, type WSHandle } from '../api/client';
+import { resolveUrl, SwarmApiError, type WSHandle } from '../api/client';
 import { paramState } from './params.svelte';
 import { ui } from './ui.svelte';
 import { presetState } from './presets.svelte';
@@ -132,6 +132,9 @@ export interface Job {
     away?: boolean;
     // after a resume: detach if nothing arrives on the socket by this time
     watchUntil?: number;
+    // newest History file when this started: recovery only takes files newer than it
+    mark?: string;
+    preview?: boolean;
 }
 
 // a phone suspends a background page and drops its sockets; the server finishes the job regardless
@@ -139,6 +142,9 @@ const AWAY_MS = 3000;
 const WATCH_MS = 15_000;
 const SETTLE_MS = 5000;
 const RECOVER_DEPTH = 10;
+const PENDING_KEY = 'ahaswarm.pendingJobs';
+const PENDING_MAX_AGE = 60 * 60_000;
+const touchDevice = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
 let jobCounter = 0;
 const completionPlayed = new WeakSet<Job>();
@@ -189,6 +195,8 @@ class GenState {
     private hiddenAt = 0;
     private idlePolls = 0;
     private recovering = false;
+    // newest file this page has seen land in History, null until known
+    private newest: string | null = null;
 
     running = $derived(this.jobs.filter(j => j.state === 'running'));
     batchGroups = $derived.by(() => {
@@ -232,6 +240,7 @@ class GenState {
     }
 
     startStatusPolling(): void {
+        this.restorePending();
         let polling = false;
         let failMs = 0;
         const tick = async () => {
@@ -345,8 +354,75 @@ class GenState {
         job.detached = true;
         job.watchUntil = undefined;
         job.handle?.close();
+        this.savePending();
         if (this.running.every(j => j.detached)) {
             this.livePreview = null;
+        }
+    }
+
+    // jobs in flight survive a reload (a phone reloads a background tab on its own): they come back as detached
+    private savePending(): void {
+        if (!touchDevice()) {
+            return;
+        }
+        try {
+            const list = this.running.filter(j => !j.preview).map(j => ({ prompt: j.prompt, images: Object.values(j.slots).filter(s => !s.done && s.index >= 0).length, started: j.started, ratio: j.ratio, mark: j.mark }));
+            if (list.length) {
+                localStorage.setItem(PENDING_KEY, JSON.stringify(list));
+            }
+            else {
+                localStorage.removeItem(PENDING_KEY);
+            }
+        }
+        catch {
+            // storage is a convenience here
+        }
+    }
+
+    private restorePending(): void {
+        if (!touchDevice()) {
+            return;
+        }
+        let list: { prompt: string; images: number; started: number; ratio?: string; mark?: string }[] = [];
+        try {
+            list = JSON.parse(localStorage.getItem(PENDING_KEY) ?? '[]');
+        }
+        catch {
+            list = [];
+        }
+        if (!Array.isArray(list)) {
+            return;
+        }
+        // stored newest first, like jobs
+        for (const p of [...list].reverse()) {
+            if (!p || typeof p.prompt !== 'string' || !(p.images > 0) || Date.now() - p.started > PENDING_MAX_AGE) {
+                continue;
+            }
+            const id = ++jobCounter;
+            const slots: Record<string, Slot> = {};
+            for (let i = 0; i < p.images; i++) {
+                slots[`${id}-${i}`] = { key: `${id}-${i}`, index: i, overall: 0, current: 0, step: 0, steps: 0, preview: null, done: false };
+            }
+            this.jobs.unshift({ id, images: p.images, prompt: p.prompt, started: p.started, lastMsg: p.started, state: 'running', slots, ratio: p.ratio, seedKey: `restored-${id}`, seed: '', metadata: null, intermediates: 0, detached: true, away: true, mark: p.mark });
+        }
+        this.savePending();
+    }
+
+    private async markHistory(job: Job): Promise<void> {
+        if (this.newest === null && hasPermission('view_image_history')) {
+            try {
+                const top = (await api.listImages('', RECOVER_DEPTH, 'Date', false)).files?.[0];
+                if (this.newest === null) {
+                    this.newest = top ? `${outputPrefix()}/${top.src}` : '';
+                }
+            }
+            catch {
+                return;
+            }
+        }
+        if (this.newest !== null && job.mark === undefined) {
+            job.mark = this.newest;
+            this.savePending();
         }
     }
 
@@ -405,6 +481,10 @@ class GenState {
                         break;
                     }
                     const src = `${outputPrefix()}/${f.src}`;
+                    // newest first: from the mark on, everything predates this job
+                    if (job.mark !== undefined && src === job.mark) {
+                        break;
+                    }
                     const meta = parseMetadata(f.metadata);
                     const prompt = `${meta?.extra['original_prompt'] ?? meta?.params['prompt'] ?? ''}`;
                     if (known.has(src) || prompt.trim() !== job.prompt.trim()) {
@@ -429,11 +509,15 @@ class GenState {
             }
             this.livePreview = null;
             this.jobs = this.jobs.filter((j, i) => j.state === 'running' || i < 12);
+            if (files[0]) {
+                this.newest = `${outputPrefix()}/${files[0].src}`;
+            }
+            this.savePending();
             if (found) {
-                ui.toast(`Picked up ${found} image${found === 1 ? '' : 's'} that finished while this page was in the background.`, 'success');
+                ui.toast(`Picked up ${found} image${found === 1 ? '' : 's'} that finished while this page was away.`, 'success');
             }
             if (found < missing) {
-                ui.toast('A generation ended while this page was in the background. Check History for its images.', 'info');
+                ui.toast('A generation ended while this page was away. Check History for its images.', 'info');
             }
         }
         finally {
@@ -500,11 +584,16 @@ class GenState {
             seed: '',
             metadata: null,
             intermediates: 0,
+            preview: isPreview,
         };
         this.jobs.unshift(job);
         this.schedulePoll(2000);
         this.refreshStatus();
         const live = this.jobs[0];
+        if (!isPreview && touchDevice()) {
+            void this.markHistory(live);
+        }
+        this.savePending();
         const slot = (bi: string): Slot => {
             const key = `${live.id}-${bi}`;
             if (!live.slots[key]) {
@@ -565,6 +654,9 @@ class GenState {
                     }
                     if (!isPreview) {
                         this.outputs = capOutputs([out, ...this.outputs]);
+                        if (!out.src.startsWith('data:') && !out.intermediate) {
+                            this.newest = out.src;
+                        }
                     }
                     // classic gotImageResult: swap unless Auto Swap To Images is off and something is shown
                     if (isPreview || batchSettings.values.autoSwapImages || !this.current) {
@@ -587,6 +679,10 @@ class GenState {
                 live.state = 'done';
             }
         }).catch((e) => {
+            // a phone kills a background page's socket with an error, not a clean close; the server still has the job
+            if (live.state === 'running' && !ended && e instanceof SwarmApiError && e.errorId === 'connection_lost' && Object.values(live.slots).some(s => !s.done)) {
+                this.detach(live);
+            }
             if (live.state === 'running' && !live.detached) {
                 live.state = 'error';
                 live.error = e instanceof Error ? e.message : String(e);
@@ -604,6 +700,7 @@ class GenState {
                 this.livePreview = null;
             }
             this.jobs = this.jobs.filter((j, i) => j.state === 'running' || i < 12);
+            this.savePending();
             this.refreshStatus();
         });
     }
@@ -765,6 +862,7 @@ class GenState {
         job.state = 'interrupted';
         noteJobCompletion(job);
         job.handle?.close();
+        this.savePending();
         this.refreshStatus();
     }
 
@@ -788,6 +886,7 @@ class GenState {
             noteJobCompletion(j);
             j.handle?.close();
         }
+        this.savePending();
         this.livePreview = null;
         this.refreshStatus();
     }

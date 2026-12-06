@@ -2,7 +2,7 @@ import { api, outputPrefix } from '../api/swarm';
 import { cleanModelName, paramState } from './params.svelte';
 import { gen } from './gen.svelte';
 import { ui } from './ui.svelte';
-import { fileName, parseMetadata } from '../util/metadata';
+import { fileName, fileToDataUrl, parseMetadata } from '../util/metadata';
 import { resolveUrl } from '../api/client';
 import { selectModel } from './models';
 import { userSettings } from './usersettings.svelte';
@@ -69,19 +69,71 @@ export async function useAsInit(src: string): Promise<void> {
         return;
     }
     try {
-        const data = await toDataUrl(src);
-        const [w, h] = await naturalSize(data);
-        paramState.values['initimage'] = { data, filename: fileName(src), resolution: w && h ? `${w}x${h}` : undefined };
-        for (const g of paramState.groupChain(p.group)) {
-            if (g.toggles) {
-                paramState.groupToggles[g.id] = true;
-            }
-            paramState.groupOpen[g.id] = true;
-        }
-        if (p.toggleable) {
-            paramState.toggles['initimage'] = true;
-        }
+        await setInitImage(await toDataUrl(src), fileName(src));
         ui.toast('Set as init image.', 'success');
+    }
+    catch (e) {
+        ui.error(e);
+    }
+}
+
+async function setInitImage(data: string, filename: string): Promise<void> {
+    const p = paramState.byId['initimage'];
+    const [w, h] = await naturalSize(data);
+    paramState.values['initimage'] = { data, filename, resolution: w && h ? `${w}x${h}` : undefined };
+    for (const g of paramState.groupChain(p.group)) {
+        if (g.toggles) {
+            paramState.groupToggles[g.id] = true;
+        }
+        paramState.groupOpen[g.id] = true;
+    }
+    if (p.toggleable) {
+        paramState.toggles['initimage'] = true;
+    }
+}
+
+export async function initImageFromFile(file: File): Promise<void> {
+    if (!paramState.byId['initimage'] || !file.type.startsWith('image/')) {
+        return;
+    }
+    try {
+        await setInitImage(await fileToDataUrl(file), file.name);
+    }
+    catch (e) {
+        ui.error(e);
+    }
+}
+
+// the init image in use, if its group is switched on
+export function activeInitImage(): { data: string; filename?: string } | null {
+    const p = paramState.byId['initimage'];
+    const v = paramState.values['initimage'];
+    return p && v?.data && paramState.isEnabled(p) ? v : null;
+}
+
+export function clearInitImage(): void {
+    const p = paramState.byId['initimage'];
+    if (!p) {
+        return;
+    }
+    paramState.values['initimage'] = null;
+    for (const g of paramState.groupChain(p.group)) {
+        if (g.toggles) {
+            paramState.groupToggles[g.id] = false;
+        }
+    }
+}
+
+export async function promptImagesFromFiles(files: Iterable<File>): Promise<void> {
+    if (!paramState.byId['promptimages']) {
+        return;
+    }
+    try {
+        for (const f of files) {
+            if (f.type.startsWith('image/')) {
+                paramState.values['promptimages'] = [...(paramState.values['promptimages'] ?? []), { data: await fileToDataUrl(f), filename: f.name }];
+            }
+        }
     }
     catch (e) {
         ui.error(e);

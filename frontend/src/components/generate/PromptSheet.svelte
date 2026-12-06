@@ -22,6 +22,36 @@
             gen.generate();
         }
     }
+    // the ios keyboard's own Done only blurs the field: with no tap on the page behind it, that closes the sheet too
+    let sheet = $state<HTMLDivElement>();
+    $effect(() => {
+        const el = sheet;
+        if (!el || typeof matchMedia !== 'function' || !matchMedia('(pointer: coarse)').matches) {
+            return;
+        }
+        let tapped = 0;
+        let timer = 0;
+        const onDown = () => { tapped = Date.now(); };
+        const onOut = (e: FocusEvent) => {
+            const from = e.target as HTMLElement | null;
+            if (!from?.matches?.('textarea, input') || (e.relatedTarget instanceof Node && el.contains(e.relatedTarget))) {
+                return;
+            }
+            clearTimeout(timer);
+            timer = window.setTimeout(() => {
+                if (Date.now() - tapped > 700 && !document.hidden && document.hasFocus() && !el.contains(document.activeElement)) {
+                    close();
+                }
+            }, 120);
+        };
+        document.addEventListener('pointerdown', onDown, true);
+        el.addEventListener('focusout', onOut);
+        return () => {
+            clearTimeout(timer);
+            document.removeEventListener('pointerdown', onDown, true);
+            el.removeEventListener('focusout', onOut);
+        };
+    });
     $effect(() => {
         if (!ui.promptSheet) {
             return;
@@ -36,7 +66,7 @@
 {#if ui.promptSheet}
     <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events (the scrim is a pointer shortcut; Done and Escape close it too) -->
     <div class="scrim" use:portal onclick={(e) => { if (e.target === e.currentTarget) close(); }} onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }}>
-        <div class="sheet" role="dialog" aria-modal="true" aria-label="Prompt">
+        <div class="sheet" bind:this={sheet} role="dialog" aria-modal="true" aria-label="Prompt">
             <div class="body"><PromptBox /></div>
             <div class="foot">
                 <Button onclick={close}>Done</Button>

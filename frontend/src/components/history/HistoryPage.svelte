@@ -363,10 +363,11 @@
     function histMenuItems(f: HistoryFile): MenuItem[] {
         const src = fullSrc(f);
         return [
-            { label: 'Set as Current Image', onselect: () => select(f) },
+            // phone: a tap already sets the current image, and the menu is opened from History itself
+            ...(ui.mobile ? [] : [{ label: 'Set as Current Image', onselect: () => select(f) }]),
             { label: selected.has(f.src) ? 'Deselect' : 'Select', onselect: () => clickFile(f, ctxIndex, { ctrlKey: true } as MouseEvent) },
             { separator: true },
-            ...imageMenuItems({ src, metadata: f.metadata }, isStarredFile(f)).map(it => {
+            ...imageMenuItems({ src, metadata: f.metadata }, isStarredFile(f), ['viewInHistory']).map(it => {
                 if (it.separator || !it.onselect) {
                     return it;
                 }

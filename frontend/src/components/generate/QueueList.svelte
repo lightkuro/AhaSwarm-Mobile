@@ -19,7 +19,13 @@
     const running = $derived([...gen.running].reverse());
     const failed = $derived(batchSettings.values.showSpinners ? gen.jobs.filter(j => j.state === 'error').slice(0, 3) : []);
 
-    const launched = (j: Job) => new Date(j.started).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    const launched = (j: Job) => timeFormat.format(j.started);
+    // clock and am/pm apart, so the marker can be set smaller
+    const clock = (j: Job) => {
+        const parts = timeFormat.formatToParts(j.started);
+        return { time: parts.filter(p => p.type !== 'dayPeriod').map(p => p.value).join('').trim(), period: parts.find(p => p.type === 'dayPeriod')?.value ?? '' };
+    };
     const params = (j: Job) => parseMetadata(j.metadata)?.params ?? {};
     const seedValue = (j: Job) => {
         const s = j.seed ?? params(j).seed;
@@ -61,6 +67,11 @@
     };
 </script>
 
+{#snippet when(j: Job)}
+    {@const c = clock(j)}
+    <span class="when tabular-nums">{c.time}{#if c.period}<span class="ap"> {c.period}</span>{/if}</span>
+{/snippet}
+
 {#if running.length || failed.length}
     <div class="queue" role="list" aria-label="Generation queue">
         {#each running as j (j.id)}
@@ -69,7 +80,7 @@
                     progress={jobProgress(j)} dot={false} oncancel={() => gen.interruptJob(j)}>
                     {#snippet heading()}
                         <span class="flex min-w-0 items-baseline gap-3">
-                            <span class="tabular-nums">{launched(j)}</span>
+                            {@render when(j)}
                             {#if seedValue(j)}<span><span class="text-ink-3 font-normal">Seed</span> {seedValue(j)}</span>{/if}
                             {#if modelName(j)}<span class="min-w-0 truncate"><span class="text-ink-3 font-normal">Model</span> {modelName(j)}</span>{/if}
                         </span>
@@ -87,7 +98,7 @@
                 <QueueItem title={title(j)} meta={j.prompt || '(empty prompt)'} detail={`Failed${j.error ? `  ${j.error}` : ''}`} status="error">
                     {#snippet heading()}
                         <span class="flex min-w-0 items-baseline gap-3">
-                            <span class="tabular-nums">{launched(j)}</span>
+                            {@render when(j)}
                             {#if seedValue(j)}<span><span class="text-ink-3 font-normal">Seed</span> {seedValue(j)}</span>{/if}
                             {#if modelName(j)}<span class="min-w-0 truncate"><span class="text-ink-3 font-normal">Model</span> {modelName(j)}</span>{/if}
                         </span>
@@ -102,5 +113,13 @@
 
 <style>
     .queue { display: flex; flex-direction: column; gap: var(--space-1); }
+    .when { white-space: nowrap; }
+    /* phone: info over cancel at the right, the text and the bar keep the rest of the row */
+    @media (pointer: coarse) and (max-width: 768px) {
+        .ap { font-size: 0.75em; color: var(--color-ink-3); }
+        .queue :global(.ui-row:has(.ui-row-acts > :nth-child(2))) { min-height: 108px; padding-right: 60px; justify-content: space-between; }
+        .queue :global(.ui-row:has(.ui-row-acts > :nth-child(2)) .ui-row-acts) { position: absolute; top: var(--space-2); right: var(--space-2); flex-direction: column; }
+        .queue :global(.ui-row-detail) { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+    }
     .hint { margin: 0; padding: var(--space-2) 0; font-size: var(--text-small, 12px); color: var(--color-ink-3); }
 </style>
