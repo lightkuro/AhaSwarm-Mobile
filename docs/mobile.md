@@ -67,9 +67,13 @@ The full-size image viewer (`FullView.svelte`) keeps its action buttons in a wra
 
 `lib/util/swipe.ts` is an action for touch and pen only (not mouse). `only: 'x'` or `'y'` claims just that axis. It ignores inputs, the image editor (`.ed`), AhaKit modals (`.ui-modal`), sliders, and `[data-no-swipe]`. A gesture that can still scroll its container is left to native scroll (with 4px slack at the edges). Once a swipe is captured, `preventDefault` runs so the browser does not take over. The trigger distance is 56px after an 8px axis lock. Horizontal swipes that start in the 32px screen edges also call `preventDefault` immediately, so they are not treated as browser back/forward.
 
+That is too late for iOS Safari, which starts its own back swipe from the side of the screen before any move is reported: the app's sheet and the previous page then slide in together. `guardEdge` (the image area and the two side panels) takes a touch that lands within 24px of either side at `touchstart` instead. The browser then gives that touch no scroll and no click, so the action does both by hand: a vertical drag scrolls the nearest scroll area, and a tap is passed on as a click. A `[data-no-swipe]` area is not opted out inside that strip, or the back swipe would still run there.
+
 Swipes are a shortcut for the two tabs next to Image, never the only way anywhere:
 
 - on the image area, right opens Params and left opens Output (their places in the tab bar)
+- when the picture on screen belongs to a list of more than one (the Output list, or the History grid it was opened from), a swipe that starts on the picture pages through that list instead: left for the next, right for the previous, with a short pull and spring back at either end. A swipe from the side of the screen, or on the details below the picture, still opens the sheets, and so do the edge tabs
+- in the full-screen viewer, a sideways drag on a picture at rest (not zoomed, not moved) pages the same way; any other drag moves the picture as before
 - on an open Params panel, left closes it; on Output, right
 
 Panels follow the finger while dragging, then snap. A fling (velocity of at least 0.3) or a drag of at least 40px or 15% of the travel (whichever is smaller) opens or closes in the direction of the move; a shorter drag snaps back.
@@ -139,6 +143,8 @@ These are general, not Generate-only:
 - `Modal` (when `dismissable`, and not a side `Drawer`) can be dragged down to close, from the header or from the body when `scrollTop` is 0. The threshold is 80px or 20% of the panel height. The image editor uses `dismissable={false}`, so it is not dismissed this way.
 - All text fields — single-line inputs and textareas — are 16px on coarse pointers, so iOS Safari does not zoom on focus. On desktop, textareas stay at `--text-ui` (13px).
 - `App.svelte` sets `overscroll-behavior-x: none` on `.app` at 768px.
+
+`lib/state/imgNav.svelte.ts` holds the list: `gen.ordered` for an Output picture, otherwise the History grid as shown (set by `HistoryPage`, phone only). Stepping keeps the "← History" button and the viewer on the new picture. The viewer's previous/next arrows use the same list, so they now appear for History pictures on a phone too.
 
 ## Browser back/forward
 

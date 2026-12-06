@@ -17,6 +17,7 @@
     import { Button } from '../ui';
     import { ui, type BottomTab } from '../../lib/state/ui.svelte';
     import { gen } from '../../lib/state/gen.svelte';
+    import { imgNav } from '../../lib/state/imgNav.svelte';
     import { imageToolItems } from '../../lib/state/imageTools';
     import { imageActionOn } from '../../lib/state/imageMenu';
     import { Icon, Menu, portal, type MenuItem } from '../ui';
@@ -192,7 +193,19 @@
         }, SNAP);
     }
 
+    // a swipe that starts on the picture pages through its list; one from the side of the screen opens a sheet
+    let paging = false;
+    const PAGE_PX = 56, PAGE_V = 0.3;
+
     function onMidMove(info: SwipeInfo) {
+        if (!midAxis && !paging && !info.edge && info.target?.closest('[data-img-pages]')) {
+            paging = true;
+            imgNav.settling = false;
+        }
+        if (paging) {
+            imgNav.drag = imgNav.has(info.dx < 0 ? 1 : -1) ? info.dx : info.dx * 0.25;
+            return;
+        }
         if (!midAxis) {
             if (info.dir === 'right') {
                 midAxis = 'params';
@@ -212,6 +225,15 @@
     }
 
     function onMidEnd(info: SwipeInfo) {
+        if (paging) {
+            paging = false;
+            const dir = info.dx < 0 ? 1 : -1;
+            const flick = Math.abs(info.vx) > PAGE_V && info.vx * info.dx > 0 && Math.abs(info.dx) > 16;
+            if (!(Math.abs(info.dx) >= PAGE_PX || flick) || !imgNav.step(dir)) {
+                imgNav.release();
+            }
+            return;
+        }
         const which = midAxis;
         midAxis = null;
         if (!which) {
@@ -229,7 +251,7 @@
 </script>
 
 <div class="mg">
-    <div class="mid" use:swipe={{ onmove: onMidMove, onend: onMidEnd, only: 'x' }}>
+    <div class="mid" use:swipe={{ onmove: onMidMove, onend: onMidEnd, only: 'x', guardEdge: true }}>
         <CurrentImage />
         <!-- the swipes have no other sign on screen: each edge tab opens the same sheet -->
         <button type="button" class="edge left" aria-label="Open Parameters" onclick={() => show('params')}><Icon icon={LChevronRight} /></button>

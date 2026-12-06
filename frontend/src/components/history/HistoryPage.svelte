@@ -17,6 +17,7 @@
     import { resolveUrl } from '../../lib/api/client';
     import { gen } from '../../lib/state/gen.svelte';
     import { ui } from '../../lib/state/ui.svelte';
+    import { imgNav } from '../../lib/state/imgNav.svelte';
     import { confirmAndDelete, deleteImage, toggleStar } from '../../lib/state/actions';
     import { compactMenuItems, imageActionOn, imageMenuItems } from '../../lib/state/imageMenu';
     import { compare } from '../../lib/state/compare.svelte';
@@ -402,6 +403,12 @@
             ui.bottomOpen = false;
         }
     }
+    // phone: a picture opened from here pages through the grid as shown
+    $effect(() => {
+        if (ui.mobile) {
+            imgNav.history = visFiles.map(f => ({ src: fullSrc(f), metadata: f.metadata, thumb: mediaType(f.src) === 'image' ? thumb(f) : undefined }));
+        }
+    });
     async function del(f: HistoryFile, e: { shiftKey: boolean }) {
         if (await confirmAndDelete(fullSrc(f), e.shiftKey)) {
             files = files.filter(x => x !== f);
