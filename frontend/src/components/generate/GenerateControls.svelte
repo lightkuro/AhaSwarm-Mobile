@@ -9,10 +9,10 @@
 
     let { block = false }: { block?: boolean } = $props();
     const queued = $derived(gen.running.length);
-    const pct = $derived(gen.progress ? Math.round(gen.progress.overall * 100) : 0);
+    const doing = $derived(gen.running.every(j => j.detached) || !gen.progress ? 'On server' : gen.progress.label);
     const toolLabel = $derived(toolState.runnable === 'grid' ? 'Generate Grid' : toolState.runnable === 'batch' ? 'Run Batch' : 'Generate');
     const stopping = $derived(gen.forever ? 'forever' : gen.previews ? 'previews' : null);
-    const label = $derived(stopping === 'forever' ? 'Stop Forever' : stopping === 'previews' ? 'Stop Previews' : queued ? `${queued} · ${pct}%` : toolLabel);
+    const label = $derived(stopping === 'forever' ? 'Stop Forever' : stopping === 'previews' ? 'Stop Previews' : queued ? `${queued} · ${doing}` : toolLabel);
     const tone = $derived(stopping ? 'danger' as const : 'primary' as const);
     let genMenuOpen = $state(false);
     let menu: ReturnType<typeof Menu> | undefined = $state();

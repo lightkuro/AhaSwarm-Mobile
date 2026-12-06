@@ -27,7 +27,7 @@ The dock is why Generate never moves: nothing opens over it, and its height does
 
 ### Tabs
 
-The tab bar has Params, Image, Output, History and More. The active tab is derived from the existing flags, so the rest of the app keeps using them: `ui.paramsOpen` → Params, `ui.batchOpen` → Output, `ui.bottomOpen` → History when `ui.bottomTab` is `history`, else More; none → Image. `show()` in `MobileGenerate.svelte` is the only place that sets them together. `ui.openBottom(tab)` (Add LoRA, View In History) is routed through it.
+The tab bar has History, Params, Image, Output and More: Image is the middle tab, with Params and Output on the sides they swipe in from. The active tab is derived from the existing flags, so the rest of the app keeps using them: `ui.paramsOpen` → Params, `ui.batchOpen` → Output, `ui.bottomOpen` → History when `ui.bottomTab` is `history`, else More; none → Image. `show()` in `MobileGenerate.svelte` is the only place that sets them together. `ui.openBottom(tab)` (Add LoRA, View In History) is routed through it.
 
 More is a `Menu` of the other browsers (`bottomTabs()` in `lib/state/bottomTabs.ts`, shared with the desktop tab row), then Image Editor and Compare. While a browser from it is open, the tab shows that browser's name.
 
@@ -41,9 +41,13 @@ A tap on a History image goes to the Image tab and leaves a `← History` button
 
 Tab taps switch instantly (`ScreenPanel` `instant`): a tab is pressed dozens of times a session, so the slide is reserved for the finger-tracked swipe.
 
+### LoRA list
+
+On a phone `LoraBar` shows one short pill per LoRA (file name without its folder, cut with an ellipsis, then the weight), two to a row, in a list that scrolls after two and a half rows. Long names no longer take a row each or push their controls off the screen. Tapping a pill opens a sheet with the full name, the weight, where it applies, Details and Remove. Desktop keeps the chips with inline controls.
+
 ### Prompt
 
-The dock's prompt row shows the current prompt on one line and opens `PromptSheet.svelte`: the regular `PromptBox` in a panel anchored under the top bar, with Done and Generate. It is top-anchored so the software keyboard, which covers the bottom of the screen, never covers the field. Generate there closes the sheet and starts generating.
+The dock's prompt row shows the current prompt on one line and opens `PromptSheet.svelte`: the regular `PromptBox` in a panel anchored under the top bar, with Done and Generate. It is top-anchored so the software keyboard, which covers the bottom of the screen, never covers the field. Once the browser reports the keyboard (`visualViewport` shorter than the page by more than 80px) the sheet reaches down to it, so Done and Generate sit on the keyboard, nothing of the page shows between, and a long prompt cannot push the buttons under it. Generate there closes the sheet and starts generating.
 
 `PromptBox` uses element ids, so only one is mounted: while `ui.promptSheet` is set, `ParamPanel` leaves its own out.
 
@@ -61,7 +65,7 @@ The Output panel uses a 3-column grid in portrait, or 2 columns when the output 
 
 In the image area the image and its metadata scroll together; the prompt and the values in the metadata can be selected (the rest of the app turns selection off on touch), and the metadata block is `data-no-swipe` so dragging a selection handle does not swipe to another tab. The More menu has Copy Prompt. Also here: the action buttons sit above the metadata in one row that wraps if it must (`ImageActions` `rail`; Star is icon-only there). With no image on screen, an "Image tools" menu in the top corner holds Image Editor and Compare (`lib/state/imageTools.ts`); the same entries stay in More, which is the way to them once an image fills the area. Two slim tabs on the left and right edges open Params and Output: they are the visible hint for the swipes and work as buttons. Overall generation progress is not shown here; it belongs in the queue popover.
 
-The full-size image viewer (`FullView.svelte`) keeps its action buttons in a wrapping row and a square close button, over an opaque backdrop. On mobile the picture can be dragged at any zoom (up to half a screen past its edge) and pinched down to 70%, so any part of it can be moved clear of the buttons; a double tap puts it back. An eye button hides the action buttons and the previous/next arrows, leaving itself and close.
+The full-size image viewer (`FullView.svelte`) keeps its action buttons in a wrapping row and a square close button, over an opaque backdrop. On mobile the picture can be dragged at any zoom (up to half a screen past its edge) and zoomed in freely but not below 100%, so any part of it can be moved clear of the buttons; a double tap puts it back. An eye button hides the action buttons and the previous/next arrows, leaving itself and close.
 
 ## Swipes
 
@@ -109,7 +113,7 @@ Live progress for the time away is not recoverable; SwarmUI has no way to re-att
 
 ## Progress
 
-The server sends only a fraction for the running node, not a step number. `trackSteps()` recovers the node's step count from the size of one increment (`1 / delta`) and shows `step 12/28` in the queue and `44% · 12/28` on the Output placeholder. With several images in flight the queue falls back to a percentage. This applies on desktop too.
+The server sends two fractions: `overall_percent`, the share of workflow nodes finished, and `current_percent`, how far the running node is. The first is most of the way there before sampling starts (loading and encoding are most of the nodes) and then stands still, which read as "70% at step 1". So the step count is the progress shown: `trackSteps()` recovers the node's step count from the size of one increment (`1 / delta`), and `slotLabel()` gives `12/28`, or `Starting` before the first step and `Working` between stages. The Queue button, the Generate button, the Output placeholder and the queue row all use it, and the bar under the top bar follows the steps (`slotShown()`). With several images in flight the label is the average of their step progress as a percentage. This applies on desktop too.
 
 ## Queue list
 
@@ -144,7 +148,7 @@ These are general, not Generate-only:
 - All text fields — single-line inputs and textareas — are 16px on coarse pointers, so iOS Safari does not zoom on focus. On desktop, textareas stay at `--text-ui` (13px).
 - `App.svelte` sets `overscroll-behavior-x: none` on `.app` at 768px.
 
-`lib/state/imgNav.svelte.ts` holds the list: `gen.ordered` for an Output picture, otherwise the History grid as shown (set by `HistoryPage`, phone only). Stepping keeps the "← History" button and the viewer on the new picture. The viewer's previous/next arrows use the same list, so they now appear for History pictures on a phone too.
+`lib/state/imgNav.svelte.ts` holds the list: `gen.ordered` for an Output picture, otherwise the History grid as shown (set by `HistoryPage`, phone only). Stepping keeps the "← History" button and the viewer on the new picture. On a phone those arrows are slim tabs on the screen edges; they leave while the picture is zoomed or moved and fade after 5s without a touch. The viewer's previous/next arrows use the same list, so they now appear for History pictures on a phone too.
 
 ## Browser back/forward
 

@@ -26,6 +26,21 @@
     let downs = 0, rest = false, enter = $state(0);
     // a touch double tap already toggled the zoom: the dblclick some browsers add must not undo it
     let zoomedAt = -1e9;
+    // phone: the arrows are slim, leave while the picture is zoomed or moved, and fade when nothing is touched
+    const IDLE_MS = 5000;
+    let idle = $state(false), idleTimer = 0;
+    const atRest = $derived(v.zoom === 1 && !v.panX && !v.panY);
+    function wake() {
+        idle = false;
+        clearTimeout(idleTimer);
+        idleTimer = window.setTimeout(() => (idle = true), IDLE_MS);
+    }
+    $effect(() => {
+        if (!item || !free) return;
+        void item.src;
+        wake();
+        return () => clearTimeout(idleTimer);
+    });
     const PAGE_PX = 56;
     let buttons = $state(true);
     // phone: the picture moves and shrinks freely, so any part of it can be brought clear of the buttons
@@ -65,12 +80,13 @@
         if (!item || !el) return;
         return attachPanZoom(el, v, {
             point: e => centerPoint(el, e),
-            min: free ? 0.7 : 1,
+            min: 1,
             max: 6,
             canPan: vis => free || vis.zoom > 1,
             constrain,
             wheel: 'zoom',
             onStart: e => {
+                wake();
                 anim = false; moved = false; start = { x: e.clientX, y: e.clientY };
                 rest = free && !downs && e.pointerType !== 'mouse' && v.zoom === 1 && !v.panX && !v.panY;
                 downs++;
@@ -123,9 +139,9 @@
             <button class="ctl ctl-icon btn" onclick={() => (buttons = !buttons)} aria-pressed={!buttons} aria-label={buttons ? 'Hide buttons' : 'Show buttons'} title={buttons ? 'Hide buttons' : 'Show buttons'}>{#if buttons}<LEyeOff size={20} aria-hidden="true" />{:else}<LEye size={20} aria-hidden="true" />{/if}</button>
             <button class="ctl ctl-icon btn" onclick={close} aria-label="Close (Esc)" title="Close (Esc)"><LX size={20} aria-hidden="true" /></button>
         </div>
-        {#if idx !== -1 && buttons}
-            {#if idx > 0}<button class="ctl ctl-icon btn nav prev" onclick={() => step(-1)} aria-label="Previous image (←)" title="Previous image (←)"><LChevronLeft size={20} aria-hidden="true" /></button>{/if}
-            {#if at && idx < at.list.length - 1}<button class="ctl ctl-icon btn nav next" onclick={() => step(1)} aria-label="Next image (→)" title="Next image (→)"><LChevronRight size={20} aria-hidden="true" /></button>{/if}
+        {#if idx !== -1 && buttons && (!free || atRest)}
+            {#if idx > 0}<button class="ctl ctl-icon btn nav prev" class:slim={free} class:idle onclick={() => step(-1)} aria-label="Previous image (←)" title="Previous image (←)"><LChevronLeft size={20} aria-hidden="true" /></button>{/if}
+            {#if at && idx < at.list.length - 1}<button class="ctl ctl-icon btn nav next" class:slim={free} class:idle onclick={() => step(1)} aria-label="Next image (→)" title="Next image (→)"><LChevronRight size={20} aria-hidden="true" /></button>{/if}
         {/if}
     </div>
 {/if}
@@ -155,4 +171,13 @@
     .next { right: var(--space-3); }
     @media (max-width: 768px) { .btn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; } .backdrop { background: #000; } }
     @media (pointer: coarse) { .btn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; } .stage { padding: 0; } }
+    /* after the size rules above: a slim tab on the screen edge, with a wider touch area than it shows */
+    .nav.slim { width: 22px; min-width: 22px; height: 64px; min-height: 64px; margin-top: -32px; aspect-ratio: auto; padding: 0; background: var(--color-float-btn); color: var(--color-ink-2); box-shadow: var(--shadow-float); opacity: 0.8; transition: opacity 400ms ease; }
+    .nav.slim::after { content: ''; position: absolute; top: -8px; bottom: -8px; width: 44px; }
+    .prev.slim { left: 0; border-radius: 0 var(--radius-ui) var(--radius-ui) 0; }
+    .next.slim { right: 0; border-radius: var(--radius-ui) 0 0 var(--radius-ui); }
+    .prev.slim::after { left: 0; }
+    .next.slim::after { right: 0; }
+    .nav.slim.idle { opacity: 0.25; }
+    .nav.slim :global(svg) { width: 16px; height: 16px; }
 </style>

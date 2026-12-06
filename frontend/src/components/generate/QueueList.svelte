@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { gen, stepLabel, type Job } from '../../lib/state/gen.svelte';
+    import { gen, slotShown, stepLabel, type Job } from '../../lib/state/gen.svelte';
     import { batchSettings } from '../../lib/state/batch.svelte';
     import { cleanModelName } from '../../lib/state/params.svelte';
     import { parseMetadata } from '../../lib/util/metadata';
@@ -14,7 +14,7 @@
         const slots = realSlots(j);
         if (!slots.length) return null;
         const total = Math.max(j.images, slots.length);
-        return slots.reduce((a, s) => a + (s.done ? 1 : s.overall), 0) / total;
+        return slots.reduce((a, s) => a + (s.done ? 1 : slotShown(s)), 0) / total;
     }
     const running = $derived([...gen.running].reverse());
     const failed = $derived(batchSettings.values.showSpinners ? gen.jobs.filter(j => j.state === 'error').slice(0, 3) : []);
@@ -47,7 +47,6 @@
         const done = slots.filter(s => s.done).length;
         const active = slots.filter(s => !s.done);
         const current = active.length ? active.reduce((a, s) => a + s.current, 0) / active.length : (slots.length && slots.every(s => s.done) ? 1 : 0);
-        const overall = jobProgress(j);
         const p = params(j);
         const steps = Math.max(0, Number(p.steps ?? 0) || 0);
         const stepNow = steps ? Math.min(steps, Math.round(current * steps)) : 0;
@@ -61,8 +60,8 @@
         // the count measured from the running node (a refiner pass has its own) beats the Steps parameter
         const measured = active.length === 1 ? stepLabel(active[0]) : '';
         if (measured) parts.push(`step ${measured}`);
-        else if (steps) parts.push(`step ${stepNow}/${steps}`);
-        if (overall != null) parts.push(`Progress ${Math.round(overall * 100)}%`);
+        else if (steps && current > 0) parts.push(`step ${stepNow}/${steps}`);
+        else if (active.length) parts.push(active.some(s => s.seen) ? 'working' : 'starting');
         return parts.join(', ');
     };
 </script>
