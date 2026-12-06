@@ -69,7 +69,7 @@
 
 {#snippet when(j: Job)}
     {@const c = clock(j)}
-    <span class="when tabular-nums">{c.time}{#if c.period}<span class="ap"> {c.period}</span>{/if}</span>
+    <span class="when tabular-nums">{c.time}{#if c.period}{' '}<span class="ap">{c.period}</span>{/if}</span>
 {/snippet}
 
 {#if running.length || failed.length}

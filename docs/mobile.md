@@ -12,6 +12,8 @@ A back arrow (`arrow-left`) sits before the hamburger on every page except Gener
 
 Queue and account still use the desktop `Popover`, with `class="as-modal"` so the panel uses the modal fill (`--color-raised`; OreUI keeps its own modal colour). On mobile they `pin` to the top of the viewport, just under `--app-top`: the queue popover is 65dvh tall and contains backend status, overall generation progress, and the queue list; the account popover is `pinHeight="auto"` (up to 50dvh). If there are more than two API key fields, the rest sit in a collapsed "More keys" group. A thin progress bar still runs along the bottom of the top bar while generating.
 
+The Queue button shows the backend and queue state on every width, desktop included: a border and a light tint in the state's colour around the status dot, "Queue", and the state in words (Ready, Loading, `44%`, `2 · 44%`, On server, Warning, Error). Ready, Error and Connecting use a dimmed border so the working states stand out; Disconnected is a filled pill reading "Offline" with no "Queue". The state word is dropped where the bar is tight: under 360px, on a phone page with a back arrow under 480px, and on desktop windows under 1100px. There an error keeps its word and drops "Queue" instead. On touch the pill is drawn slimmer than its 44px target.
+
 `--app-top` is the measured height of the top bar, set on `document.documentElement`.
 
 ## Generate page

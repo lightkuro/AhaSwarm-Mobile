@@ -84,6 +84,22 @@
         }
     });
     const shortText = $derived(gen.statusError ? 'Disconnected' : !bs ? 'Connecting…' : dot === 'warning' ? 'Backend warning' : dot === 'error' ? 'Backend error' : statusText);
+    // the word beside "Queue": what the backend or the queue is doing right now
+    const stateWord = $derived.by(() => {
+        switch (dot) {
+            case 'offline': return 'Offline';
+            case 'idle': return 'Connecting…';
+            case 'success': return 'Ready';
+            case 'queued': return 'Loading';
+            case 'error': return 'Error';
+            case 'running': {
+                const pct = gen.running.every(j => j.detached) || !gen.progress ? 'On server' : `${Math.round(gen.progress.overall * 100)}%`;
+                return gen.running.length > 1 ? `${gen.running.length} · ${pct}` : pct;
+            }
+            default: return 'Warning';
+        }
+    });
+    const tight = $derived(ui.mobile && ui.page !== 'generate');
     let downToast: number | undefined;
     $effect(() => {
         const t = statusText;
@@ -126,7 +142,7 @@
 </script>
 
 {#snippet queueLabel()}
-    <StatusDot status={dot} label={gen.running.length ? 'Generating' : shortText} /><span class="st" class:bad={dot === 'error' || dot === 'offline'}>Queue</span>{#if gen.running.length > 1}<span class="n">{gen.running.length}</span>{/if}
+    <StatusDot status={dot} label={gen.running.length ? 'Generating' : shortText} />{#if dot !== 'offline'}<span class="qn">Queue</span>{/if}<span class="qs" aria-hidden="true">{stateWord}</span>
 {/snippet}
 
 {#snippet queueBody()}
@@ -161,7 +177,7 @@
     {/if}
     <span class="status" role="status">
         <Popover bind:open={queueOpen} label="Backend status and generation queue" class="as-modal" compact flush wide placement="bottom" pin={ui.mobile ? 'top' : undefined} pinHeight={ui.mobile ? '65dvh' : undefined}>
-            {#snippet trigger(p)}<Button {...p} variant="ghost" title={statusText} aria-label="Queue: {gen.running.length ? `${gen.running.length} generating` : shortText}">{@render queueLabel()}</Button>{/snippet}
+            {#snippet trigger(p)}<Button {...p} variant="ghost" class="q q-{dot} {tight ? 'q-tight' : ''}" title={statusText} aria-label="Queue: {gen.running.length ? `${gen.running.length} generating` : shortText}">{@render queueLabel()}</Button>{/snippet}
             {@render queueBody()}
         </Popover>
     </span>
@@ -184,9 +200,31 @@
     .brand:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
     .nav { flex: 1; min-width: 0; overflow-x: auto; }
     .status { max-width: 360px; min-width: 0; }
-    .st { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink-2); }
-    .st.bad { color: var(--color-danger-text); }
-    .n { font-variant-numeric: tabular-nums; color: var(--color-ink-3); }
+    /* the queue button wears the state: a border and a light tint in its colour, and the state in words when the bar has room */
+    .status :global(.q) { --qc: var(--color-warning); --qb: var(--qc); --qt: 12%; position: relative; isolation: isolate; min-width: 0; color: var(--color-ink); }
+    /* drawn on a layer of its own so a 44px touch target can still show a slimmer pill */
+    .status :global(.q::before) { content: ''; position: absolute; inset: var(--q-inset, 0) 0; z-index: -1; border-radius: inherit; box-shadow: inset 0 0 0 1.5px var(--qb); background: color-mix(in srgb, var(--qc) var(--qt), transparent); pointer-events: none; }
+    .status :global(.q-success) { --qc: var(--color-success); }
+    .status :global(.q-queued) { --qc: var(--color-info); }
+    .status :global(.q-error) { --qc: var(--color-danger-text); --qt: 18%; }
+    .status :global(.q-idle), .status :global(.q-offline) { --qc: var(--color-text-subtle); }
+    /* resting states stay quiet so the working ones stand out */
+    .status :global(.q-success), .status :global(.q-error), .status :global(.q-idle) { --qb: color-mix(in srgb, var(--qc) 35%, transparent); }
+    .status :global(.q-offline) { --qb: transparent; --qt: 22%; }
+    .status :global(.q-offline .dot) { background: var(--color-text-subtle); }
+    @media (pointer: coarse) and (max-width: 768px) {
+        .status :global(.q) { --q-inset: 5px; }
+    }
+    .qn, .qs { white-space: nowrap; }
+    .qs { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--qc) 72%, var(--color-ink)); }
+    .status :global(.q-error .qs), .status :global(.q-offline .qs) { color: var(--color-ink); }
+    /* no room: drop the state and let the colour speak; an error drops "Queue" instead, since its word matters more */
+    @media (max-width: 359px), (min-width: 769px) and (max-width: 1099px) {
+        .status :global(.q:not(.q-error, .q-offline) .qs), .status :global(.q-error .qn) { display: none; }
+    }
+    @media (max-width: 479px) {
+        .status :global(.q-tight:not(.q-error, .q-offline) .qs), .status :global(.q-tight.q-error .qn) { display: none; }
+    }
     .qstate { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-4); font-size: var(--text-small, 12px); font-weight: 600; color: var(--color-ink); }
     .qt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .queue-pop { width: 560px; max-width: calc(100vw - 24px); max-height: 60vh; overflow-y: auto; padding: 0 var(--space-4) var(--space-2); }
