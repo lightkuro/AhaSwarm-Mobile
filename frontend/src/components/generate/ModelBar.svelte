@@ -2,7 +2,9 @@
     import { cleanModelName, paramState } from '../../lib/state/params.svelte';
     import { presetState } from '../../lib/state/presets.svelte';
     import { selectModel } from '../../lib/state/models';
-    import { Dropdown, Chip } from '../ui';
+    import LPlus from '@lucide/svelte/icons/plus';
+    import { ui } from '../../lib/state/ui.svelte';
+    import { Button, Dropdown, Chip } from '../ui';
     import LoraBar from './LoraBar.svelte';
 
     let { rail = false }: { rail?: boolean } = $props();
@@ -15,6 +17,7 @@
         <Dropdown searchable id="model-select" ariaLabel="Model" options={modelOpts} value={paramState.values['model']} placeholder="Select a model…"
             onchange={(v: string) => selectModel(v)} />
     </div>
+    {#if rail && paramState.byId['loras']}<Button icon={LPlus} title="Add a LoRA" onclick={() => ui.openBottom('LoRA')}>LoRA</Button>{/if}
     {#if presetState.current.length}
         <div class="chips" role="group" aria-label="Current presets">
             {#each presetState.current as title (title)}
@@ -22,7 +25,7 @@
             {/each}
         </div>
     {/if}
-    <div class="loras"><LoraBar /></div>
+    {#if !rail || paramState.loras.length}<div class="loras"><LoraBar add={!rail} /></div>{/if}
 </div>
 
 <style>
@@ -32,6 +35,7 @@
     .chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
     .loras { flex: 1 1 140px; min-width: 0; }
     .rail { padding: var(--space-1) var(--space-3); }
-    .rail .model { flex: 1 1 160px; width: auto; min-width: 0; }
+    .rail .model { flex: 1 1 120px; width: auto; min-width: 0; }
+    .rail .chips { flex: 1 1 100%; }
     .rail .loras { flex: 1 1 100%; }
 </style>

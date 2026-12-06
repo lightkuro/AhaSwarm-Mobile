@@ -11,6 +11,8 @@
 
     const loadInfo = lazy(() => import('../models/ModelInfoModal.svelte'));
 
+    // add: show the Add LoRA button while the list is empty (the phone's model bar has its own)
+    let { add = true }: { add?: boolean } = $props();
     const loras = $derived(paramState.loras);
     const letter = (v: number) => (LORA_CONFINEMENTS[v] === 'VideoSwap' ? 'S' : (LORA_CONFINEMENTS[v] ?? '?')[0]);
     const CONF_DESC: Record<number, string> = {
@@ -50,7 +52,7 @@
     }
 </script>
 
-{#if paramState.byId['loras']}
+{#if paramState.byId['loras'] && (add || loras.length)}
     <div class="loras" role="group" aria-label="Selected LoRAs">
         {#each loras as l (l.name)}
             <span class="lora">
@@ -67,7 +69,7 @@
                 </Chip>
             </span>
         {/each}
-        {#if !loras.length}<Button variant="ghost" icon={LPlus} onclick={() => ui.openBottom('LoRA')}>Add LoRA</Button>{/if}
+        {#if add && !loras.length}<Button variant="ghost" icon={LPlus} onclick={() => ui.openBottom('LoRA')}>Add LoRA</Button>{/if}
     </div>
 {/if}
 

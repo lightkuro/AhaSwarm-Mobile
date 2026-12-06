@@ -80,11 +80,21 @@ export function placePopover(anchor: Element | RectLike, pop: HTMLElement, side:
     const top = Math.min(Math.max(m, r.top - 4), vh - h - m);
     return `left:${left}px;min-width:${w}px;max-height:${h}px;top:${top}px`;
   }
+  // a bare point (context menu): slide up as far as it takes to show the whole menu
+  if (!('getBoundingClientRect' in anchor) && !r.width && !r.height && side === 'bottom') {
+    const h = Math.min(pop.scrollHeight, vh - m * 2);
+    const top = Math.max(m, Math.min(r.bottom + 2, vh - h - m));
+    return `left:${Math.min(Math.max(m, r.left), vw - w - m)}px;min-width:${w}px;max-height:${h}px;top:${top}px`;
+  }
   const below = vh - r.bottom - m, above = r.top - m;
   const up = side === 'top' ? !(above < want && below > above) : below < want && above > below;
-  const h = Math.min(want, up ? above : below);
   const x = align === 'center' ? r.left + r.width / 2 - w / 2 : r.left;
   const left = Math.min(Math.max(m, x), vw - w - m);
+  // a short screen: neither side holds the list, the window does, so the list may cover its anchor
+  if (pop.classList.contains('ui-menu') && want > Math.max(above, below) && want <= vh - m * 2) {
+    return `left:${left}px;min-width:${w}px;max-height:${want}px;top:${up ? m : vh - want - m}px`;
+  }
+  const h = Math.min(want, up ? above : below);
   const g = align === 'center' ? 6 : 2;
   return `left:${left}px;min-width:${w}px;max-height:${h}px;top:${up ? r.top - h - g : r.bottom + g}px`;
 }

@@ -49,7 +49,7 @@
         if (!item || !el) return;
         return attachPanZoom(el, v, {
             point: e => centerPoint(el, e),
-            min: free ? 0.5 : 1,
+            min: free ? 0.7 : 1,
             max: 6,
             canPan: vis => free || vis.zoom > 1,
             constrain,

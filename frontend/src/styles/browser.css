@@ -89,3 +89,10 @@
 .bf .tbtn:hover .ft, .bf .head.tbtn:hover { text-decoration: underline; color: var(--color-ink); }
 .bf-list .fname.tbtn, .bf-details .fname.tbtn { width: auto; }
 .bf .tbtn:focus-visible { outline: var(--focus-ring); }
+
+/* phone: a card's buttons stack at its right edge and the text keeps clear of them */
+@media (pointer: coarse) and (max-width: 768px) {
+    .bf-cards .info { flex-direction: column; }
+    .bf-cards .tile:has(> .info) .desc { padding-right: 46px; }
+    .bf-cards .desc .ui-kv dd { white-space: normal; overflow-wrap: anywhere; }
+}

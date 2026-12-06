@@ -309,7 +309,8 @@ export function requestWS(route: string, body: Record<string, any>, onMessage: (
         clearTimeout(connectTimer);
         if (!failed) {
             failed = true;
-            rejectDone(new SwarmApiError('Connection to the SwarmUI server failed.'));
+            // after the request went out the server has the job: the caller can tell a dropped link from a refused one
+            rejectDone(sentSession ? new SwarmApiError('Connection to the SwarmUI server was lost.', 'connection_lost') : new SwarmApiError('Connection to the SwarmUI server failed.'));
         }
     };
     socket.onclose = () => {

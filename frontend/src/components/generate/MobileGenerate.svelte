@@ -7,8 +7,15 @@
     import MobileDock, { type MobileTab } from './MobileDock.svelte';
     import PromptSheet from './PromptSheet.svelte';
     import ScreenPanel from '../layout/ScreenPanel.svelte';
+    import LChevronLeft from '@lucide/svelte/icons/chevron-left';
+    import LChevronRight from '@lucide/svelte/icons/chevron-right';
+    import LChevronDown from '@lucide/svelte/icons/chevron-down';
+    import LWrench from '@lucide/svelte/icons/wrench';
     import { ui, type BottomTab } from '../../lib/state/ui.svelte';
-    import { portal } from '../ui';
+    import { gen } from '../../lib/state/gen.svelte';
+    import { imageToolItems } from '../../lib/state/imageTools';
+    import { imageActionOn } from '../../lib/state/imageMenu';
+    import { Icon, Menu, portal, type MenuItem } from '../ui';
     import { swipe, type SwipeInfo } from '../../lib/util/swipe';
 
     const tab = $derived<MobileTab>(ui.paramsOpen ? 'params' : ui.batchOpen ? 'output' : ui.bottomOpen ? (ui.bottomTab === 'history' ? 'history' : 'more') : 'image');
@@ -45,6 +52,10 @@
             });
         }
     });
+
+    // with no image on screen there is room for the editor and compare entry points
+    const idle = $derived(!gen.current && !(gen.livePreview && gen.running.length));
+    const toolItems = $derived<MenuItem[]>(imageToolItems().filter(t => (t.id === 'compare' ? imageActionOn('compare') : imageActionOn('edit'))));
 
     let dockEl = $state<HTMLDivElement>();
     $effect(() => {
@@ -187,6 +198,16 @@
 <div class="mg">
     <div class="mid" use:swipe={{ onmove: onMidMove, onend: onMidEnd, only: 'x' }}>
         <CurrentImage />
+        <!-- the swipes have no other sign on screen: each edge tab opens the same sheet -->
+        <button type="button" class="edge left" aria-label="Open Parameters" onclick={() => show('params')}><Icon icon={LChevronRight} /></button>
+        <button type="button" class="edge right" aria-label="Open Output" onclick={() => show('output')}><Icon icon={LChevronLeft} /></button>
+        {#if idle && toolItems.length}
+            <div class="tools">
+                <Menu items={toolItems} label="Image tools">
+                    {#snippet trigger(p)}<button {...p} type="button" class="ctl"><Icon icon={LWrench} /><span>Image tools</span><Icon icon={LChevronDown} /></button>{/snippet}
+                </Menu>
+            </div>
+        {/if}
     </div>
     <MobileDock {tab} onshow={show} bind:el={dockEl} />
 </div>
@@ -206,7 +227,17 @@
 
 <style>
     .mg { height: 100%; min-height: 0; display: flex; flex-direction: column; }
-    .mid { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; touch-action: pan-x pan-y; }
+    .mid { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; touch-action: pan-x pan-y; }
+    .edge { position: absolute; top: 50%; z-index: 3; display: flex; align-items: center; justify-content: center; width: 20px; height: 64px; margin-top: -32px; padding: 0; background: var(--color-float-btn); color: var(--color-ink-2); box-shadow: var(--shadow-float); opacity: 0.8; }
+    .edge.left { left: 0; border-radius: 0 var(--radius-ui) var(--radius-ui) 0; }
+    .edge.right { right: 0; border-radius: var(--radius-ui) 0 0 var(--radius-ui); }
+    .edge::after { content: ''; position: absolute; top: -6px; bottom: -6px; width: 44px; }
+    .edge.left::after { left: 0; }
+    .edge.right::after { right: 0; }
+    .edge:active { background: var(--color-active); opacity: 1; }
+    .edge :global(svg) { width: 16px; height: 16px; }
+    .tools { position: absolute; top: var(--space-2); right: var(--space-2); z-index: 3; }
+    .tools .ctl { gap: var(--space-2); }
     .browser { position: fixed; top: var(--app-top, 0px); left: 0; right: 0; height: calc(100dvh - var(--app-top, 0px) - var(--dock-h, 0px)); z-index: 30; overflow: hidden; background: var(--color-panel); }
     .browser:not(.open) { visibility: hidden; pointer-events: none; }
 </style>

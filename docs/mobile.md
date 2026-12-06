@@ -19,9 +19,9 @@ Queue and account still use the desktop `Popover`, with `class="as-modal"` so th
 `GeneratePage.svelte` renders `MobileGenerate.svelte` on mobile and the desktop splitters otherwise. The mobile page is one content area above a fixed dock:
 
 - **Content area.** The current image (`.mid`) is always mounted. Parameters and Output are `ScreenPanel`s over it; the browsers (History, Models, ...) are a plain fixed container over it holding `BottomBar` (which renders only its content on mobile). All three are portaled to `document.body` and span from the top bar down to the dock (`height: calc(100dvh - var(--app-top) - var(--dock-h))`).
-- **Dock** (`MobileDock.svelte`), always visible and always in the same place: a one-line prompt preview, the Generate row, and the tab bar. `--dock-h` is its measured height, set on `document.documentElement`. Toasts anchor above it (`data-toast-anchor`).
+- **Dock** (`MobileDock.svelte`), always visible and always in the same place: a one-line prompt preview with a `+` button beside it, the Generate row, and the tab bar. `--dock-h` is its measured height, set on `document.documentElement`. Toasts anchor above it (`data-toast-anchor`).
 
-The dock is why Generate never moves: nothing opens over it, and its height does not depend on the tab.
+The dock is why Generate never moves: nothing opens over it, and its height does not depend on the tab. It only grows by one row of thumbnails while images are attached (below).
 
 ### Tabs
 
@@ -37,17 +37,21 @@ The dock's prompt row shows the current prompt on one line and opens `PromptShee
 
 `PromptBox` uses element ids, so only one is mounted: while `ui.promptSheet` is set, `ParamPanel` leaves its own out.
 
+The iOS keyboard's own Done only blurs the field. On a coarse pointer the sheet treats a blur with no tap anywhere in the last 700ms as that button and closes, the same as its Done.
+
+The `+` beside the preview is a `Menu`: the current model (opens the Models browser), LoRAs with their count (opens the LoRA browser), Add prompt image and Set init image (both file pickers). Attached prompt images and an active init image show as 56px thumbnails in a strip above the prompt row, each with a remove button; the init image carries an "Init" tag. The helpers are in `lib/state/actions.ts` (`initImageFromFile`, `activeInitImage`, `clearInitImage`, `promptImagesFromFiles`).
+
 On a coarse pointer, plain Enter in the prompt is a new line: a touch keyboard has no Shift+Enter, so classic's Enter-generates would fire on every line break. Ctrl/⌘+Enter still generates.
 
 ### Parameters, Output, image
 
-`ParamPanel` gets `ModelBar` (model, current presets, LoRAs) at the top on mobile; on desktop the same component sits in the bottom strip.
+`ParamPanel` gets `ModelBar` (model, current presets, LoRAs) at the top on mobile; on desktop the same component sits in the bottom strip. On mobile a `+ LoRA` button shares the model's row and the LoRA chips get a row only when there are any, so an unused LoRA list takes no height.
 
 The Output panel uses a 3-column grid in portrait, or 2 columns when the output image size is 160px or larger. Cards use each image's aspect ratio rather than a fixed row height. Its clear button is a labelled "Clear list" beside the title, away from the options button, and asks first (the desktop icon button still clears at once, like classic).
 
-In the image area the image and its metadata scroll together; the prompt and the values in the metadata can be selected (the rest of the app turns selection off on touch), and the metadata block is `data-no-swipe` so dragging a selection handle does not swipe to another tab. The More menu has Copy Prompt. Also here: the action buttons sit above the metadata in one row that wraps if it must (`ImageActions` `rail`; Star is icon-only there). The empty state has no floating Image Editor / Compare buttons; they are in More. Overall generation progress is not shown here; it belongs in the queue popover.
+In the image area the image and its metadata scroll together; the prompt and the values in the metadata can be selected (the rest of the app turns selection off on touch), and the metadata block is `data-no-swipe` so dragging a selection handle does not swipe to another tab. The More menu has Copy Prompt. Also here: the action buttons sit above the metadata in one row that wraps if it must (`ImageActions` `rail`; Star is icon-only there). With no image on screen, an "Image tools" menu in the top corner holds Image Editor and Compare (`lib/state/imageTools.ts`); the same entries stay in More, which is the way to them once an image fills the area. Two slim tabs on the left and right edges open Params and Output: they are the visible hint for the swipes and work as buttons. Overall generation progress is not shown here; it belongs in the queue popover.
 
-The full-size image viewer (`FullView.svelte`) keeps its action buttons in a wrapping row and a square close button, over an opaque backdrop. On mobile the picture can be dragged at any zoom (up to half a screen past its edge) and pinched down to half size, so any part of it can be moved clear of the buttons; a double tap puts it back. An eye button hides the action buttons and the previous/next arrows, leaving itself and close.
+The full-size image viewer (`FullView.svelte`) keeps its action buttons in a wrapping row and a square close button, over an opaque backdrop. On mobile the picture can be dragged at any zoom (up to half a screen past its edge) and pinched down to 70%, so any part of it can be moved clear of the buttons; a double tap puts it back. An eye button hides the action buttons and the previous/next arrows, leaving itself and close.
 
 ## Swipes
 
@@ -73,7 +77,7 @@ Filter rows on History, Models, Presets and Simple are a full-width search plus 
 History on mobile:
 
 - tapping an image makes it current and returns to the Image tab
-- holding one opens the image menu (`BrowserCard` `onlongpress`; iOS never fires `contextmenu`), which has Reuse Parameters, Star, Delete and the rest
+- holding one opens the image menu (`BrowserCard` `onlongpress`; iOS never fires `contextmenu`). On mobile the less used actions (`RARE_ON_PHONE` in `lib/state/imageMenu.ts`) fold into a More submenu so the menu fits without scrolling and Delete is always its last visible row. A menu opened at a point slides up to fit (`placePopover`)
 - the per-thumbnail star and delete buttons are not shown; Select mode does bulk star and delete, and a starred image keeps a small marker
 
 ## Leaving the page mid-generation
@@ -82,7 +86,10 @@ A phone suspends a background page and drops its sockets. The server does not ca
 
 - A job whose socket closed without the server's `socket_intention: close` and with images still owed is `detached`, not finished. It stays in the queue as "still running on the server" and its Output placeholder reads "On server".
 - A socket can also look open and be dead. After at least 3s in the background a running job is watched: if the server reports live generations and nothing arrives on the socket for 15s, or the server reports the session idle while the job still looks busy, it is detached too.
+- A socket that fails with an error after the request was sent rejects with `connection_lost` (`requestWS`). That is how a real phone usually drops it, and it detaches the job the same way instead of failing it. A server error message still fails the job.
 - Once the status poll reports the session idle twice in a row, `recover()` lists History newest first and gives each detached job the newest images with its prompt that are not already in Output, then marks it done. A toast says how many were picked up, or to check History when none matched (Do Not Save images cannot be recovered).
+
+On touch devices the running jobs are also kept in `localStorage` (`ahaswarm.pendingJobs`: prompt, open slots, start time), so a reload or a page the browser discarded brings them back as detached jobs and collects their images the same way. Entries older than an hour are dropped. Each job remembers the newest History file from when it started (`mark`), so recovery never takes an older image that happens to have the same prompt.
 
 Live progress for the time away is not recoverable; SwarmUI has no way to re-attach to a running job's stream.
 
@@ -90,9 +97,13 @@ Live progress for the time away is not recoverable; SwarmUI has no way to re-att
 
 The server sends only a fraction for the running node, not a step number. `trackSteps()` recovers the node's step count from the size of one increment (`1 / delta`) and shows `step 12/28` in the queue and `44% · 12/28` on the Output placeholder. With several images in flight the queue falls back to a percentage. This applies on desktop too.
 
+## Queue list
+
+On mobile a queue row with both buttons puts info over cancel in a column at the right edge; the text and the progress bar stop short of it. The AM/PM of the start time is set smaller so the time stays on one line.
+
 ## Touch
 
-`styles/touch.css` applies at `(pointer: coarse) and (max-width: 768px)`: every `.ctl`, input, stepper, toggle and menu row is a 44px target. Number steppers sit side by side (`--size-steps`). The few small inline buttons (metadata copy, the negative-prompt toggle, the image-input clear) keep their size and get a larger hit area from an `::after`. Generate is 52px.
+`styles/touch.css` applies at `(pointer: coarse) and (max-width: 768px)`: every `.ctl`, input, stepper, toggle and menu row is a 44px target. Number steppers sit side by side (`--size-steps`). The few small inline buttons (metadata copy, the negative-prompt toggle, the image-input clear) keep their size and get a larger hit area from an `::after`. Generate is 52px. The info and toggle controls in a parameter's label row are drawn at 28px with the hit area extended upward, so a parameter row is about 80px rather than 96px.
 
 Hover styles never apply on touch. `hoverGate()` in `vite.config.ts` is a PostCSS step that wraps every rule with `:hover` in `@media (hover: hover) and (pointer: fine)` at build time, so the source keeps plain `:hover`. Press feedback comes from `:active`.
 
@@ -105,6 +116,8 @@ In portrait, `formatOptions(true)` / `coerceFormat` / `formatLayout` in `lib/uti
 - Small / default / big thumbnails are 4 / 3 / 2 columns
 - Thumbnails show one line of label at 12px. History shows the prompt there (the file name when there is none)
 - Cards and Big Cards are hidden; they display as Small Cards (labelled "Cards") without writing that coercion to localStorage
+
+On mobile a card's action buttons stack in a column at its right edge and the description wraps beside them instead of running under them.
 
 History, Models, Presets and Simple pass `ui.portrait` into those helpers and into `VirtualGrid` (`rowExtra` sizes thumbnail rows from the column width).
 
