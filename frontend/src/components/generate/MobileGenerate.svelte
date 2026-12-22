@@ -20,7 +20,7 @@
     import { imgNav } from '../../lib/state/imgNav.svelte';
     import { imageToolItems } from '../../lib/state/imageTools';
     import { imageActionOn } from '../../lib/state/imageMenu';
-    import { Icon, Menu, portal, type MenuItem } from '../ui';
+    import { Icon, Menu, portal, reducedMotion, type MenuItem } from '../ui';
     import { swipe, type SwipeInfo } from '../../lib/util/swipe';
 
     // a picker sits over the tab it was opened from: the tab bar keeps showing that tab
@@ -125,7 +125,7 @@
     const FLING = 0.3;
     const SNAP_PX = 40;
     const SNAP_FRAC = 0.15;
-    const reduce = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduce = reducedMotion;
 
     type Sheet = 'params' | 'batch';
     let midAxis = $state<Sheet | null>(null);

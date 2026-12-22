@@ -1,20 +1,20 @@
 <script lang="ts">
     import LWorkflow from '@lucide/svelte/icons/workflow';
     import LArrowLeft from '@lucide/svelte/icons/arrow-left';
-    import LX from '@lucide/svelte/icons/x';
-    import LSparkles from '@lucide/svelte/icons/sparkles';
-    import LTrash from '@lucide/svelte/icons/trash-2';
+    import LEraser from '@lucide/svelte/icons/eraser';
     import LSearch from '@lucide/svelte/icons/search';
     import { onMount, untrack } from 'svelte';
     import { typingIn } from '../../lib/util/keys';
+    import { eachKeys } from '../../lib/util/eachKeys';
     import { api } from '../../lib/api/swarm';
-    import { playCompletionSound } from '../../lib/state/gen.svelte';
+    import { gen, playCompletionSound } from '../../lib/state/gen.svelte';
     import { resolveUrl } from '../../lib/api/client';
     import { ui } from '../../lib/state/ui.svelte';
     import FilterMore from '../browser/FilterMore.svelte';
     import { formatOptions, coerceFormat, formatClass, labelFit, loadFormat, saveFormat } from '../../lib/util/browserFormat';
+    import GenerateControls from '../generate/GenerateControls.svelte';
     import ParamInput from '../params/ParamInput.svelte';
-    import { AudioPlayer, Button, Dropdown, EmptyState, GalleryCard, VideoPlayer, IconButton, ParamGroup, ProgressPair, Skeleton, TextInput, Toggle } from '../ui';
+    import { AudioPlayer, Button, Dropdown, EmptyState, GalleryCard, VideoPlayer, IconButton, ParamGroup, ProgressPair, Skeleton, TextInput } from '../ui';
     import BrowserCard from '../browser/BrowserCard.svelte';
     import BrowserSkeleton from '../browser/BrowserSkeleton.svelte';
 
@@ -32,7 +32,9 @@
     type Entry = { src: string; loading?: boolean };
     let current = $state<string | null>(null), batch = $state<Entry[]>([]);
     let sock: { close?: () => void } | null = null;
+    let genToken = 0;
     const store = { values, toggles, set: (id: string, v: any) => { values[id] = v; toggles[id] = true; if (selected) sessionStorage.setItem(key(selected.name, id), JSON.stringify(v instanceof Object && v?.data ? null : v)); } };
+    const stripThumb = Math.round(72 * (globalThis.devicePixelRatio || 1)); // 72px slot, in device pixels
 
     if (!(globalThis as any).__ahaSimpleVisited) {
         (globalThis as any).__ahaSimpleVisited = true;
@@ -47,6 +49,7 @@
     });
     const folders = $derived([...new Set(workflows.flatMap(w => { const p = w.name.split('/').slice(0, -1); return p.map((_, i) => p.slice(0, i + 1).join('/')); }))].sort());
     const shown = $derived(workflows.filter(w => (!folder || w.name.startsWith(folder + '/')) && (!search || `${w.name}\n${w.description ?? ''}`.toLowerCase().includes(search.toLowerCase()))));
+    const shownKeys = $derived(eachKeys(shown, w => w.name));
     const key = (w: string, id: string) => `simpletablast_${w}_${id}`;
     const histKey = (w: string) => `simpletabhistory_${w}`;
     function saveHistory() { if (selected) localStorage.setItem(histKey(selected.name), JSON.stringify(batch.filter(e => !e.loading && !e.src.startsWith('data:')).map(e => e.src).reverse().slice(-20))); }
@@ -78,10 +81,11 @@
         catch (e) { ui.error(e); back(); }
     }
     function back() { sock?.close?.(); selected = null; ui.setSimpleTarget(null); }
-    const advCount = $derived(params.filter(p => p.visible !== false && p.advanced).length);
+    // an input's own advanced flag used to sit behind the toggle, so it stays on the form. a group marked advanced is the workflow hiding that set on purpose, including the raw node dump.
+    const showParam = (p: any) => p.visible !== false && !p.extra_hidden && !p.group?.advanced;
     const groups = $derived.by(() => {
         const g: { id: string; name: string; desc?: string; open: boolean; toggles: boolean; items: any[] }[] = [];
-        for (const p of params.filter(p => p.visible !== false && (!p.advanced || ui.settings.showAdvanced))) {
+        for (const p of params.filter(showParam)) {
             const id = p.group?.id ?? '_';
             let e = g.find(x => x.id === id);
             if (!e) g.push((e = { id, name: p.group?.name ?? 'Inputs', desc: p.group?.description, open: (localStorage.getItem(`ahaswarm.simple.open.${id}`) ?? (p.group?.open !== false ? 'open' : 'closed')) === 'open', toggles: !!p.group?.toggles, items: [] }));
@@ -92,8 +96,8 @@
 
     const isVideo = (s: string) => /\.(mp4|webm|mov|gif)$/i.test(s.split('?')[0]) || s.startsWith('data:video');
     const isAudio = (s: string) => /\.(mp3|wav|ogg|flac|aac)$/i.test(s.split('?')[0]) || s.startsWith('data:audio');
-    function generate() {
-        if (!selected || !wf || running) return;
+    async function generate(force = false) {
+        if (!selected || !wf || (running && !force)) return;
         interrupted = false;
         const input: Record<string, any> = { images: 1, model: '(none)', comfyworkflowraw: wf.prompt, comfyworkflowparammetadata: wf.custom, personalnote: `SimpleTab: Workflow: ${selected.name}` };
         for (const p of params) {
@@ -104,9 +108,13 @@
             if (v === null || v === undefined) continue;
             input[p.id] = v;
         }
+        if (!(await ui.confirmHighRes(input)) || (running && !force)) return;
+        const token = ++genToken;
+        sock?.close?.();
         running = true; progress = { cur: 0, all: 0 }; preview = null;
         const name = selected.name;
         const h = api.generateWS(input, m => {
+            if (token !== genToken) return;
             if (m.gen_progress) {
                 progress = { cur: m.gen_progress.current_percent ?? 0, all: m.gen_progress.overall_percent ?? 0 };
                 if (m.gen_progress.preview) preview = m.gen_progress.preview;
@@ -115,9 +123,12 @@
             if (m.socket_intention === 'close') playCompletionSound(interrupted);
         });
         sock = h as any;
-        h.done.catch(e => ui.error(e)).finally(() => { running = false; progress = null; preview = null; sock = null; });
+        h.done.catch(e => { if (token === genToken) ui.error(e); }).finally(() => { if (token !== genToken) return; running = false; progress = null; preview = null; sock = null; });
     }
-    function interrupt() { interrupted = true; api.interruptAll().catch(e => ui.error(e)); }
+    function interrupt(all = false) {
+        interrupted = true;
+        return all ? gen.interrupt(true) : api.interruptAll().catch(e => ui.error(e));
+    }
     async function clearBatch() {
         if (!(await ui.ask('Clear this workflow\'s results?', 'Removes the results from this strip (the images stay in your output history).', { confirmLabel: 'Clear' }))) return;
         batch = []; current = null; if (selected) localStorage.removeItem(histKey(selected.name));
@@ -151,7 +162,7 @@
             {:else if !shown.length}<EmptyState icon={search ? LSearch : LWorkflow} title={search || folder ? 'No matching workflows' : 'No Simple tab workflows'} message={search || folder ? 'Try another search or folder.' : "Save a workflow in the Comfy Workflow editor with 'Enable In Simple' checked and it shows up here."} />
             {:else}
                 <div class={formatClass(viewFormat)}>
-                    {#each shown as w (w.name)}
+                    {#each shown as w, i (shownKeys[i])}
                         {@const slash = w.name.lastIndexOf('/')}
                         <BrowserCard labelFit={labelFit(viewFormat, ui.portrait)} src={w.image ? resolveUrl(w.image) : ''} title={slash >= 0 ? w.name.slice(slash + 1) : w.name}
                             label={w.name} subtitle={slash >= 0 ? w.name.slice(0, slash) : ''} description={w.description ?? ''}
@@ -170,7 +181,6 @@
                 <div class="intro">
                     <h2>{selected.name}</h2>
                     {#if selected.description}<p class="wdesc">{selected.description}</p>{/if}
-                    {#if advCount}<Toggle size="sm" label="Display advanced options ({advCount})" bind:checked={ui.settings.showAdvanced} onchange={() => ui.saveSettings()} />{/if}
                 </div>
                 <div class="scroll">
                     {#if !wf}<Skeleton lines={6} label="Loading workflow" />{/if}
@@ -182,8 +192,7 @@
                     {/each}
                 </div>
                 <div class="gen">
-                    <Button variant="primary" size="hero" icon={LSparkles} block disabled={!wf} onclick={generate}>{running ? 'Generating…' : 'Generate'}</Button>
-                    {#if running}<IconButton variant="danger" icon={LX} label="Interrupt" title="Interrupt the running generation" onclick={interrupt} />{/if}
+                    <GenerateControls block tall run={{ ready: !!wf, busy: running, pct: Math.round((progress?.all ?? 0) * 100), go: generate, stop: interrupt }} />
                 </div>
             </aside>
             <section class="out">
@@ -198,8 +207,8 @@
                 </div>
                 {#if batch.length}
                     <div class="strip ui-dense">
-                        <IconButton variant="danger" icon={LTrash} label="Clear results" title="Clear this workflow's results" onclick={clearBatch} />
-                        {#each batch as b, i (b.src + i)}<div class="th">{#if isVideo(b.src) || isAudio(b.src)}<button class="media" class:on={b.src === current} onclick={() => (current = b.src)}>{isVideo(b.src) ? 'Video' : 'Audio'} {batch.length - i}</button>{:else}<GalleryCard src={resolveUrl(b.src)} alt="Result {i + 1}" selected={b.src === current} onclick={() => (current = b.src)} />{/if}</div>{/each}
+                        <IconButton class="clear" variant="danger" icon={LEraser} label="Clear results" title="Clear this workflow's results" onclick={clearBatch} />
+                        {#each batch as b, i (b.src + i)}<div class="th">{#if isVideo(b.src) || isAudio(b.src)}<button class="media" class:on={b.src === current} onclick={() => (current = b.src)}>{isVideo(b.src) ? 'Video' : 'Audio'} {batch.length - i}</button>{:else}<GalleryCard cache thumb={stripThumb} area src={resolveUrl(b.src)} alt="Result {i + 1}" selected={b.src === current} onclick={() => (current = b.src)} />{/if}</div>{/each}
                     </div>
                 {/if}
             </section>
@@ -244,6 +253,8 @@
     .img img, .img :global(.ui-video) { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
     .imgbtn { all: unset; cursor: zoom-in; max-width: 100%; max-height: 100%; display: flex; }
     .strip { flex: none; display: flex; gap: var(--space-1); align-items: center; overflow-x: auto; }
+    .strip :global(.clear.ctl) { width: 72px; height: 72px; flex: none; }
+    .strip :global(.clear svg) { width: 24px; height: 24px; }
     .th { width: 72px; flex: none; }
     .media { width: 72px; height: 72px; border-radius: var(--radius-ui); background: var(--color-raised); font-size: 11px; }
     .media.on { outline: 2px solid var(--color-accent); }

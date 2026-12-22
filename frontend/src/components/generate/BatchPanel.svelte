@@ -17,13 +17,14 @@
     import { compare } from '../../lib/state/compare.svelte';
     import { userSettings } from '../../lib/state/usersettings.svelte';
     import { typingIn } from '../../lib/util/keys';
+    import { eachKeys } from '../../lib/util/eachKeys';
     import { Button, GalleryCard, IconButton, Menu, Popover, SelectionBar, Slider, SwitchRow, Toolbar, multiSelect, type MenuItem } from '../ui';
 
     const opts = $derived(batchSettings.values);
-    type Pending = { slot: Slot; ratio?: string; lost?: boolean };
-    const badgeOf = (p: Pending) => (p.lost ? 'On server' : slotLabel(p.slot));
+    type Pending = { slot: Slot; ratio?: string; lost?: boolean; waiting?: boolean };
+    const badgeOf = (p: Pending) => (p.lost ? 'On server' : p.waiting ? 'Queued' : slotLabel(p.slot));
     const pendingOf = (j: (typeof gen.jobs)[number]): Pending[] =>
-        Object.values(j.slots).filter(s => !s.done).sort((a, b) => b.index - a.index).map(slot => ({ slot, ratio: j.ratio, lost: j.detached }));
+        Object.values(j.slots).filter(s => !s.done).sort((a, b) => b.index - a.index).map(slot => ({ slot, ratio: j.ratio, lost: j.detached, waiting: gen.isWaiting(j) }));
     const pending = $derived(gen.running.flatMap(pendingOf));
     const groups = $derived.by(() => {
         const list = gen.batchGroups.map(g => ({ ...g, pending: [] as Pending[] }));
@@ -47,6 +48,7 @@
         }
         return list;
     });
+    const setKeys = $derived(new Map(groups.map(g => [g, eachKeys(g.sets, s => s[0].set ?? s[0].src + s[0].jobId)])));
     const vis = $derived(groups.flatMap(g => g.sets.flat()));
     const empty = $derived(!pending.length && !gen.outputs.length);
     let settingsOpen = $state(false);
@@ -106,7 +108,7 @@
         for (const o of selOuts) {
             await deleteImage(o.src);
         }
-        selected = new Set();
+        setMulti(false);
     }
     const bulkItems = $derived<MenuItem[]>(compactMenuItems([
         { label: 'Select All', onselect: () => (selected = new Set(vis.map(o => o.src))) },
@@ -122,7 +124,7 @@
             { separator: true },
             { label: 'Delete', icon: LTrash2, danger: true, disabled: !selected.size, title: 'Deletes the selected images from the server', onselect: () => bulkDelete() },
         ] : []),
-        ...(imageActionOn('clearFromBatch') ? [clearItem('batch', selOuts.map(o => o.src), () => { selected = new Set(); })] : []),
+        ...(imageActionOn('clearFromBatch') ? [clearItem('batch', selOuts.map(o => o.src), () => setMulti(false))] : []),
     ]));
 
     let menu: Menu | undefined = $state();
@@ -136,7 +138,27 @@
         ]);
         menu?.openAt(x, y);
     }
+    // mobile option: go to the current image after picking one
+    function showCurrent() {
+        if (ui.mobile && opts.switchToCurrent) {
+            ui.batchOpen = false;
+        }
+    }
+    function pickPreview(jobId: number, index: number) {
+        const p = gen.previewPick;
+        if (p?.jobId === jobId && p.index === index) {
+            const src = gen.pickedPreview?.src;
+            if (src) {
+                ui.fullView = { src, metadata: null }; // second click opens it, like finished images
+            }
+            return;
+        }
+        gen.pickPreview(jobId, index);
+        showCurrent();
+    }
     function pick(o: OutputImage) {
+        gen.previewPick = null;
+        showCurrent();
         if (gen.current?.src === o.src) {
             ui.fullView = { src: o.src, metadata: o.metadata }; // classic clickImageInBatch: a second click opens it
         }
@@ -172,7 +194,7 @@
 {#snippet output(o: OutputImage)}
     <GalleryCard src={resolveUrl(o.src)} video={mediaType(o.src) === 'video'} autoplay={opts.playVideos} aspect="auto" ratio={o.ratio} rowHeight={ui.portrait ? undefined : 'var(--batch-row)'}
         alt={o.intermediate ? 'Intermediate output' : o.grid ? 'Grid' : `Output ${o.batch}`} badge={o.intermediate ? 'Intermediate' : o.grid ? 'Grid' : undefined}
-        selectable={multi} selecting={multi} checked={selected.has(o.src)} selected={!multi && gen.current?.src === o.src}
+        selectable={multi} selecting={multi} checked={selected.has(o.src)} selected={!multi && !gen.previewPick && gen.current?.src === o.src}
         onclick={(e: MouseEvent) => clickOut(o, e)}
         oncheck={(_c: boolean, e: MouseEvent) => clickOut(o, { shiftKey: e.shiftKey, ctrlKey: true, metaKey: false } as MouseEvent)}
         oncontextmenu={(e: MouseEvent) => { if (e.shiftKey || e.ctrlKey) return; e.preventDefault(); openMenu(o, e.clientX, e.clientY); }}>
@@ -199,7 +221,9 @@
                         value={batchSettings.imageSize} oninput={(v) => batchSettings.setImageSize(v)} onchange={(v) => batchSettings.setImageSize(v)} />
                 </div>
                 {#each BATCH_OPTIONS as o (o.key)}
-                    <SwitchRow label={o.label} info={o.description} checked={opts[o.key]} onchange={(v) => batchSettings.set(o.key, v)} />
+                    {#if !o.mobileOnly || ui.mobile}
+                        <SwitchRow label={o.label} info={o.description} checked={opts[o.key]} onchange={(v) => batchSettings.set(o.key, v)} />
+                    {/if}
                 {/each}
             </div>
         </Popover>
@@ -213,12 +237,14 @@
         {#each groups as g (g.jobId)}
             <div class="grid" class:sep={opts.separateBatches} class:cols-2={ui.portrait && batchSettings.imageSize >= 160}>
                 {#each g.pending as p (p.slot.key)}
-                    <GalleryCard src={p.slot.preview ?? ''} live busy={opts.showSpinners} alt="Generating" aspect="auto" ratio={p.ratio} rowHeight={ui.portrait ? undefined : 'var(--batch-row)'} badge={badgeOf(p)} />
+                    {@const jobId = Number(p.slot.key.split('-')[0])}
+                    <GalleryCard src={p.slot.preview ?? ''} live busy={opts.showSpinners} alt="Generating" aspect="auto" ratio={p.ratio} rowHeight={ui.portrait ? undefined : 'var(--batch-row)'} badge={badgeOf(p)}
+                        selected={!multi && gen.previewPick?.jobId === jobId && gen.previewPick?.index === p.slot.index} onclick={() => { if (!multi && !p.lost) pickPreview(jobId, p.slot.index); }} />
                 {/each}
-                {#each g.sets as s (s[0].set ?? s[0].src + s[0].jobId)}
+                {#each g.sets as s, si (setKeys.get(g)![si])}
                     {#if s.length > 1}
                         <div class="set" role="group" aria-label="Image {s[0].batch} and its intermediates">
-                            {#each s as o (o.src + o.jobId + o.batch)}{@render output(o)}{/each}
+                            {#each s as o, oi (eachKeys(s, x => x.src + x.jobId + x.batch)[oi])}{@render output(o)}{/each}
                         </div>
                     {:else}{@render output(s[0])}{/if}
                 {/each}

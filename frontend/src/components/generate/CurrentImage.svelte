@@ -1,6 +1,7 @@
 <script lang="ts">
     import LImage from '@lucide/svelte/icons/image';
     import { gen } from '../../lib/state/gen.svelte';
+    import { editorState } from '../../lib/state/editor.svelte';
     import { batchSettings } from '../../lib/state/batch.svelte';
     import { ui } from '../../lib/state/ui.svelte';
     import { imageActionOn } from '../../lib/state/imageMenu';
@@ -10,7 +11,8 @@
     import { mediaType, fileName } from '../../lib/util/metadata';
     import { readFileMetadata } from '../../lib/util/fileMeta';
     import { fileToDataUrl } from '../../lib/util/metadata';
-    import { EmptyState, VideoPlayer, AudioPlayer } from '../ui';
+    import { EmptyState, VideoPlayer, AudioPlayer, linkify, reducedMotion } from '../ui';
+    import { classicDoc } from '../../lib/api/classicPage';
     import MetadataView from './MetadataView.svelte';
     import ImageActions from './ImageActions.svelte';
     import EditorButton from './EditorButton.svelte';
@@ -22,15 +24,27 @@
     // the thumbnail the page already holds stands in until the full image has loaded
     const shown = standIn(() => src, () => cur?.thumb);
     const isData = $derived(!!cur?.src?.startsWith('data:'));
-    const showPreview = $derived(!!gen.livePreview && gen.running.length > 0 && (batchSettings.values.autoSwapPreviews || !gen.current));
+    const picked = $derived(gen.previewPick ? gen.pickedPreview : null);
+    const showPreview = $derived(!!picked || (!!gen.livePreview && gen.running.length > 0 && (batchSettings.values.autoSwapPreviews || !gen.current)));
+    // a picked preview that has no frame yet shows the model placeholder, like a classic placeholder block
+    const previewSrc = $derived(picked ? (picked.src ?? resolveUrl('imgs/model_placeholder.jpg')) : gen.livePreview);
     const actionsAbove = $derived(ui.mobile || ui.settings.imageActions === 'above-metadata');
+    // classic renders the server's welcome override (or version/experimental notice) into #welcome_message
+    let welcome = $state('');
+    // classic inserts #extra_welcome_message (ExtraWelcomeInfo plus the admin-set-password warning) into its automatic welcome
+    let extraWelcome = $state('');
+    const defaultMessage = $derived(ui.mobile ? 'Pick a model under Params, write a prompt below, then press Generate.' : 'Select a model in the Models tab below, write a prompt and press Generate.');
+    classicDoc().then(d => {
+        welcome = d.getElementById('welcome_message')?.innerHTML.trim() ?? '';
+        extraWelcome = d.getElementById('extra_welcome_message')?.innerHTML.trim() ?? '';
+    }).catch(() => {});
     let dropping = $state(false);
     let stage: HTMLDivElement | undefined = $state();
     // phone: a swipe on the picture pages through its list, and the new one slides in from that side
     const pages = $derived(ui.mobile && !!cur && !showPreview && imgNav.count > 1);
     $effect(() => {
         const e = imgNav.entered;
-        if (!e || !stage || ui.fullView || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        if (!e || !stage || ui.fullView || reducedMotion()) {
             return;
         }
         stage.animate([{ transform: `translateX(${e.dir > 0 ? 45 : -45}%)`, opacity: 0.2 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' });
@@ -45,12 +59,12 @@
     });
     async function ondrop(e: DragEvent) {
         dropping = false;
+        e.preventDefault();
+        e.stopPropagation();
         const file = e.dataTransfer?.files?.[0];
         if (!file) {
             return;
         }
-        e.preventDefault();
-        e.stopPropagation();
         const isJson = file.name.endsWith('.json') || file.type === 'application/json';
         if (!isJson && !/^(image|video|audio)\//.test(file.type)) {
             return;
@@ -78,7 +92,7 @@
         <div class="stage" class:cover={ui.settings.imageFit === 'cover'} class:idle={!cur && !showPreview} class:settle={imgNav.settling} bind:this={stage} bind:clientWidth={sw} bind:clientHeight={sh}
             data-img-pages={pages ? '' : undefined} style:transform={pages && imgNav.drag ? `translateX(${imgNav.drag}px)` : undefined} ontransitionend={() => (imgNav.settling = false)}>
             {#if showPreview}
-                <img src={gen.livePreview} alt="Live preview" />
+                <img src={previewSrc} alt="Live preview" />
             {:else if cur}
                 {#if kind === 'video'}
                     <VideoPlayer {src} muted label={fileName(cur.src)} />
@@ -92,15 +106,29 @@
                 {/if}
             {/if}
             {#if cur && !showPreview && !actionsAbove}<div class="over" style={ov}><ImageActions item={cur} /></div>{/if}
-            {#if !cur && !ui.mobile && (imageActionOn('edit') || imageActionOn('compare'))}
-                <div class="edit">{#if imageActionOn('edit')}<EditorButton icon />{/if}{#if imageActionOn('compare')}<CompareButton icon />{/if}</div>
+            <!-- phone: the tools are in the corner menu and the action row; a running preview still gets the way back into an open edit -->
+            {#if ui.mobile ? showPreview && editorState.active : (!cur || showPreview) && (editorState.active || (!cur && (imageActionOn('edit') || imageActionOn('compare'))))}
+                <div class="edit">{#if editorState.active || (!cur && imageActionOn('edit'))}<EditorButton icon />{/if}{#if !ui.mobile && !cur && imageActionOn('compare')}<CompareButton icon />{/if}</div>
             {/if}
             {#if !cur && !showPreview}
-                <EmptyState icon={LImage} title="Ready to generate" message={ui.mobile ? 'Pick a model under Params, write a prompt below, then press Generate.' : 'Select a model in the Models tab below, write a prompt and press Generate.'} />
+                {#if welcome}
+                    <EmptyState icon={LImage} title=""><div class="welcome">{@html linkify(welcome)}</div></EmptyState>
+                {:else}
+                    <EmptyState icon={LImage} title={extraWelcome ? '' : 'Ready to generate'} message={extraWelcome ? '' : defaultMessage}>
+                        {#if extraWelcome}
+                            <div class="extra flex basis-full flex-col items-center">
+                                <div class="welcome">{@html linkify(extraWelcome)}</div>
+                                <p class="text-body text-ink">Ready to generate</p>
+                                <p class="mt-1 text-ui leading-[19px]">{defaultMessage}</p>
+                            </div>
+                        {/if}
+                    </EmptyState>
+                {/if}
             {/if}
         </div>
         {#if cur && !showPreview}
             <div class="extras">
+                {#if editorState.active}<EditorButton icon />{/if}
                 {#if actionsAbove}<ImageActions item={cur} rail={ui.mobile} />{/if}
                 <div class="meta"><MetadataView metadata={cur.metadata} /></div>
             </div>
@@ -124,6 +152,8 @@
     .edit { position: absolute; z-index: 2; top: var(--space-2); right: var(--space-2); display: flex; align-items: center; gap: var(--space-1); }
     .dropping { background: var(--color-control-active); }
     .stage.settle { transition: transform 160ms ease-out; }
+    .welcome { white-space: pre-wrap; }
+    .welcome :global(a) { color: var(--color-link); }
     .meta { min-height: 0; overflow: auto; }
     /* portrait / square image and room for it: metadata column to the right; otherwise (landscape or narrow) below */
     @container (min-width: 440px) {

@@ -28,6 +28,7 @@
     import { swipe } from '../../lib/util/swipe';
     import { typingIn } from '../../lib/util/keys';
     import FilterMore from '../browser/FilterMore.svelte';
+    import { eachKeys } from '../../lib/util/eachKeys';
     import BrowserCard from '../browser/BrowserCard.svelte';
     import BrowserSkeleton from '../browser/BrowserSkeleton.svelte';
 
@@ -182,6 +183,7 @@
     let listEl = $state<HTMLDivElement>();
     let focusIdx = $state(-1);
     const visFiles = $derived(infinite ? files : files.slice(0, limit));
+    const visEachKeys = $derived(eachKeys(visFiles, f => f.src));
     function gridCols(): number {
         const win = listEl?.querySelector('.ui-vgrid-win') as HTMLElement | undefined;
         if (!win) {
@@ -335,6 +337,7 @@
         for (const f of selFiles) {
             await deleteImage(fullSrc(f));
         }
+        setMulti(false);
         load();
     }
     const bulkItems = $derived<MenuItem[]>(compactMenuItems([
@@ -462,7 +465,7 @@
             <FilterMore>
                 <div class="sel"><Dropdown ariaLabel="Display format" options={formatOptions(ui.portrait)} value={viewFormat} onchange={(v: string) => { format = v; saveFormat('history', v); }} /></div>
                 {#if !ui.settings.hideFolderDepth}<span class="lbl">Depth</span><div class="num"><NumberInput ariaLabel="Folder depth" min={1} max={DEPTH_MAX} bind:value={depth} /></div>{/if}
-                <span class="lbl">Sort</span><div class="sel"><Dropdown ariaLabel="Sort by" options={[{ value: 'Name', label: 'Name' }, { value: 'Date', label: 'Date' }]} bind:value={sort} /></div>
+                <span class="lbl">Sort</span><div class="sel"><Dropdown ariaLabel="Sort by" options={[{ value: 'Name', label: 'Name' }, { value: 'Date', label: 'Date' }, { value: 'Random', label: 'Random' }]} bind:value={sort} /></div>
                 <Toggle label="Reverse" bind:checked={reverse} />
                 <Toggle label="Infinite scroll" checked={infinite} onchange={setInfinite} />
             </FilterMore>
@@ -478,11 +481,11 @@
             <EmptyState icon={LImage} title="No images here yet" message="Generated images will show up here." />
         {:else}
             <!-- windowed: only visible rows are mounted -->
-            <VirtualGrid items={infinite ? files : files.slice(0, limit)} key={(f: HistoryFile) => f.src} {...layout} class={formatClass(viewFormat)} label="Images">
+            <VirtualGrid items={visFiles} key={(f: HistoryFile, i: number) => visEachKeys[i]} {...layout} class={formatClass(viewFormat)} label="Images">
                 {#snippet item(f: HistoryFile, i: number)}
                     {@const inf = info(f)}
                     <div class="cell" data-hist-i={i}>
-                    <BrowserCard labelFit={labelFit(viewFormat, ui.portrait)} src={thumb(f)} alt={fileName(f.src)} title={fileName(f.src)} label={ui.portrait && inf.prompt ? inf.prompt : fileName(f.src)} facts={facts(inf)} description={inf.prompt}
+                    <BrowserCard thumb={0} labelFit={labelFit(viewFormat, ui.portrait)} src={thumb(f)} alt={fileName(f.src)} title={fileName(f.src)} label={ui.portrait && inf.prompt ? inf.prompt : fileName(f.src)} facts={facts(inf)} description={inf.prompt}
                         cols={[inf.prompt, inf.model, inf.res, inf.seed]}
                         selectable={multi} selecting={multi} checked={selected.has(f.src)} selected={!multi && gen.current?.src === fullSrc(f)}
                         onclick={(e: MouseEvent) => clickFile(f, i, e)}

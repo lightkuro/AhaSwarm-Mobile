@@ -4,16 +4,39 @@
     import { selectModel } from '../../lib/state/models';
     import LPlus from '@lucide/svelte/icons/plus';
     import { ui } from '../../lib/state/ui.svelte';
+    import { api } from '../../lib/api/swarm';
+    import type { ModelInfo } from '../../lib/api/types';
+    import { lazy } from '../../lib/util/lazy';
     import { Button, Dropdown, Chip } from '../ui';
     import LoraBar from './LoraBar.svelte';
 
     let { rail = false }: { rail?: boolean } = $props();
     const modelOpts = $derived((paramState.models['Stable-Diffusion'] ?? []).map(([name]) => ({ value: cleanModelName(name), label: cleanModelName(name) })));
+    const loadModelInfo = lazy(() => import('../models/ModelInfoDialog.svelte'));
+    let modelInfo = $state<ModelInfo | null>(null);
+    // right-click the model selector: same info modal as the models browser
+    async function openModelInfo(e: MouseEvent) {
+        if (ui.mobile) {
+            return;
+        }
+        e.preventDefault();
+        const name = paramState.values['model'];
+        if (!name) {
+            return;
+        }
+        try {
+            modelInfo = (await api.describeModel(name)).model;
+        }
+        catch (e) {
+            ui.error(e);
+        }
+    }
 </script>
 
 <div class="mb" class:rail role="group" aria-label="Model and presets">
     <span class="lbl">Model:</span>
-    <div class="model">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="model" oncontextmenu={openModelInfo}>
         <Dropdown searchable id="model-select" ariaLabel="Model" options={modelOpts} value={paramState.values['model']} placeholder="Select a model…"
             onchange={(v: string) => selectModel(v)} />
     </div>
@@ -27,6 +50,10 @@
     {/if}
     {#if !rail || paramState.loras.length}<div class="loras"><LoraBar add={!rail} /></div>{/if}
 </div>
+
+{#if modelInfo}
+    {#await loadModelInfo() then ModelInfoDialog}<ModelInfoDialog model={modelInfo} subtype="Stable-Diffusion" onclose={() => (modelInfo = null)} />{/await}
+{/if}
 
 <style>
     .mb { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding: var(--space-1) var(--space-2); }

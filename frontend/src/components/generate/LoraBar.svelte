@@ -8,12 +8,14 @@
     import type { ModelInfo } from '../../lib/api/types';
     import { BottomSheet, Button, Chip, Dropdown, FormRow, Menu, Slider } from '../ui';
     import { lazy } from '../../lib/util/lazy';
+    import { eachKeys } from '../../lib/util/eachKeys';
 
     const loadInfo = lazy(() => import('../models/ModelInfoModal.svelte'));
 
     // add: show the Add LoRA button while the list is empty (the phone's model bar has its own)
     let { add = true }: { add?: boolean } = $props();
     const loras = $derived(paramState.loras);
+    const loraKeys = $derived(eachKeys(loras, l => l.name));
     const letter = (v: number) => (LORA_CONFINEMENTS[v] === 'VideoSwap' ? 'S' : (LORA_CONFINEMENTS[v] ?? '?')[0]);
     const CONF_DESC: Record<number, string> = {
         0: 'Global - applies to every pass',
@@ -62,7 +64,7 @@
 
 {#if paramState.byId['loras'] && (add || loras.length)}
     <div class="loras" class:tight={compact} role="group" aria-label="Selected LoRAs">
-        {#each loras as l (l.name)}
+        {#each loras as l, i (loraKeys[i])}
             {#if compact}
                 <button type="button" class="pill" aria-label="{l.name}, weight {weightText(l.weight)}: settings" onclick={() => (editing = l.name)}>
                     <span class="pn">{shortName(l.name)}</span><span class="pw">{weightText(l.weight)}</span>

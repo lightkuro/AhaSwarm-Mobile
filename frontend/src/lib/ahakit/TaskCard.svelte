@@ -20,7 +20,7 @@
   {:else if icon}{@const I = icon}<I size={14} aria-hidden="true" />{/if}
 {/snippet}
 {#snippet head()}
-  {#if state === 'run' && oncancel}<IconButton icon={Square} variant="danger" label="Cancel" onclick={oncancel} />
+  {#if state === 'run' && oncancel}<IconButton icon={X} variant="danger" label="Cancel" onclick={oncancel} />
   {:else if ondismiss}<IconButton icon={X} label="Remove" onclick={ondismiss} />{/if}
 {/snippet}
 <Section {title} plain class="task {state}" lead={lead} actions={oncancel || ondismiss ? head : undefined}>
@@ -33,9 +33,10 @@
 
 <style>
   .mark { display: inline-flex; flex: none; }
+  :global(.aha-sec.task) { padding: var(--param-pad-x); }
   .mark.run { animation: task-spin 1s linear infinite; }
   @keyframes task-spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .mark.run { animation: none; } }
+  :global(:root[data-motion="reduce"]) .mark.run { animation: none; }
   .img { width: 100%; max-height: 160px; object-fit: contain; border-radius: var(--radius-sm); }
   .msg { margin: 0; font-size: var(--text-small, 12px); color: var(--color-ink-2); }
   .msg.ok { color: var(--color-ok-text); } .msg.err { color: var(--color-err-text); } .msg.cancel { color: var(--color-warn-text); }

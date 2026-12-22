@@ -1,6 +1,7 @@
 <script lang="ts">
     import LXI from '@lucide/svelte/icons/x';
     import LDices from '@lucide/svelte/icons/dices';
+    import LArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
     import LStar from '@lucide/svelte/icons/star';
     import type { T2IParam } from '../../lib/api/types';
     import { paramState, defaultFor } from '../../lib/state/params.svelte';
@@ -10,6 +11,7 @@
     import { ui } from '../../lib/state/ui.svelte';
     import { hasPermission } from '../../lib/api/swarm';
     import Recycle from '@lucide/svelte/icons/recycle';
+    import PromptComplete from '../generate/PromptComplete.svelte';
     import { Badge, InfoButton, Toggle, Slider, NumberInput, TextInput, Textarea, Dropdown, Button, IconButton, Field, FileInput, ImageInput } from '../ui';
 
     type Store = { values: Record<string, any>; toggles: Record<string, boolean>; set: (id: string, v: any) => void };
@@ -39,12 +41,14 @@
     }
     const num = $derived(Number(st.values[param.id] ?? 0));
     const nmin = $derived(param.min || param.min === 0 ? param.min : -9999999);
-    const nmax = $derived(param.max || param.max === 0 ? param.max : 9999999);
+    // custom width/height reach as far as side length
+    const side = $derived(param.id === 'width' || param.id === 'height' ? paramState.byId['sidelength'] : undefined);
+    const nmax = $derived(Math.max(param.max || param.max === 0 ? param.max : 9999999, side?.max || 0));
     const smin = $derived(nmin);
     const smax = $derived(nmax);
     const isPot = $derived(param.view_type === 'pot_slider');
     const vmin = $derived(param.view_min || smin);
-    const vmax = $derived(param.view_max || smax);
+    const vmax = $derived(Math.max(param.view_max || smax, side?.view_max || 0));
     function reuseFromCurrent() {
         const meta = parseMetadata(gen.current?.metadata ?? null);
         const v = meta?.params?.[param.id];
@@ -71,7 +75,6 @@
         img.src = data;
     }
 
-    const plainDesc = $derived((param.description || 'No description.').replace(/<[^>]+>/g, '').trim());
     let infoOpen = $state(false);
     const starred = $derived(paramState.isStarred(param.id));
 
@@ -109,9 +112,9 @@
 <div class="param" class:stack class:bool={param.type === 'boolean'} class:off={param.toggleable && !st.toggles[param.id]} data-param={param.id}
     onclick={rowClick}
     onfocusin={(e: FocusEvent) => { if (param.toggleable && !st.toggles[param.id] && !(e.target as HTMLElement).closest('.label, .enable')) { st.toggles[param.id] = true; } }}>
-    <div class="label" role="group" oncontextmenu={(e: MouseEvent) => { e.preventDefault(); infoOpen = true; }}>
+    <div class="label" class:changed={changed && !store} role="group" oncontextmenu={(e: MouseEvent) => { e.preventDefault(); infoOpen = true; }}>
         <Field label={param.name} forId={id}>{#snippet children()}{/snippet}</Field>
-        <InfoButton bind:open={infoOpen} label={param.name} text={plainDesc} copyId={param.id} resetDisabled={!changed} onreset={() => { st.values[param.id] = defaultFor(param); }}>
+        <InfoButton bind:open={infoOpen} label={param.name} text={param.description || 'No description.'} copyId={param.id} resetDisabled={!changed} onreset={() => { st.values[param.id] = defaultFor(param); if (!store) paramState.schedulePersist(); }}>
             {#snippet actions()}
                 {#if !store && hasPermission('edit_params')}<Button icon={LStar} fill={starred ? 'currentColor' : 'none'} onclick={() => { infoOpen = false; paramState.toggleStarParam(param.id).catch(e => ui.error(e)); }}>{starred ? 'Unstar' : 'Star'}</Button>{/if}
             {/snippet}
@@ -148,30 +151,31 @@
         <div class="row">
             <div class="grow"><Dropdown {id} searchable={param.type === 'model' || options.length > 6 ? true : undefined} ariaLabel={param.name} options={dropdownOptions} value={st.values[param.id]} placeholder="(none)" onchange={(v: string) => setVal(v)} /></div>
             {#if !bare && param.id === 'aspectratio' && st.values['aspectratio'] === 'Custom'}
-                <Button title="Swap the width and the height" onclick={() => paramState.swapResolution()}>⇆</Button>
+                <IconButton variant="default" icon={LArrowLeftRight} label="Swap the width and the height" onclick={() => paramState.swapResolution()} />
             {/if}
         </div>
     {:else if param.type === 'list' && param.values}
         <div class="wrap" role="group" aria-label={param.name}>
-            {#each options as o (o.value)}
+            {#each options as o, i (i)}
                 <Button aria-pressed={(st.values[param.id] ?? []).includes(o.value)} onclick={() => toggleListValue(o.value)}>{o.label}</Button>
             {/each}
         </div>
     {:else if isMedia}
         {@const v = st.values[param.id]}
         {#if param.type.startsWith('image')}
-            <ImageInput src={v?.data ?? ''} onfiles={onFiles} onclear={() => (st.values[param.id] = null)} />
+            <ImageInput src={v?.data ?? ''} onfiles={onFiles} onclear={() => { st.values[param.id] = null; if (!store) paramState.schedulePersist(); }} />
         {:else}
             <div class="row">
                 <div class="grow">
                     <FileInput compact accept={param.type.startsWith('audio') ? 'audio/*' : 'video/*'}
                         label={v?.data ? `Replace ${v.filename ?? ''}` : 'Drop or choose a file'} onfiles={onFiles} />
                 </div>
-                {#if v?.data}<Button variant="danger" icon={LXI} onclick={() => (st.values[param.id] = null)}>Clear</Button>{/if}
+                {#if v?.data}<Button variant="danger" icon={LXI} onclick={() => { st.values[param.id] = null; if (!store) paramState.schedulePersist(); }}>Clear</Button>{/if}
             </div>
         {/if}
     {:else if param.view_type === 'prompt' || param.view_type === 'big'}
         <Textarea {id} rows={param.view_type === 'prompt' ? 2 : 1} value={`${st.values[param.id] ?? ''}`} oninput={(v: string) => setVal(v)} />
+        {#if param.view_type === 'prompt'}<PromptComplete />{/if}
     {:else}
         <TextInput {id} placeholder={param.examples?.[0] ?? ''}
             value={Array.isArray(st.values[param.id]) ? st.values[param.id].join(',') : `${st.values[param.id] ?? ''}`}
@@ -182,6 +186,7 @@
 </div>
 
 <style>
+    .changed :global(label) { color: var(--color-ink); }
     .param { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); padding: 0 var(--param-row-x, 0px); min-width: 0; cursor: pointer; }
     .param:has(.label:hover) .body > :global(.ctl),
     .param:has(.label:hover) .body > .row > .grow > :global(.ctl) { background: var(--color-hover); }

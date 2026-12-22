@@ -78,6 +78,15 @@ const GUARD = 24;
 const atSide = (x: number) => x <= GUARD || x >= window.innerWidth - GUARD;
 const TAP_MS = 600;
 
+// leave touches alone while text is being selected, or where it can be (metadata viewer)
+function selecting(t: Element | null): boolean {
+    const sel = document.getSelection();
+    if (sel && !sel.isCollapsed) {
+        return true;
+    }
+    return !!t && getComputedStyle(t).userSelect === 'text';
+}
+
 // horizontal / vertical swipes, ignored on inputs, editors, and matching scroll
 export function swipe(node: HTMLElement, opts: SwipeOptions = {}) {
     let current = opts;
@@ -204,8 +213,9 @@ export function swipe(node: HTMLElement, opts: SwipeOptions = {}) {
         if (t?.closest?.(IGNORE)) {
             return false;
         }
-        // an area that opts out still gives up the side of the screen, or the browser's back swipe runs there instead
-        if (t?.closest?.(OPT_OUT) && !(current.guardEdge && atSide(x))) {
+        // an area that opts out, or whose text can be selected, still gives up the side of the screen,
+        // or the browser's back swipe runs there instead
+        if (!(current.guardEdge && atSide(x)) && (t?.closest?.(OPT_OUT) || selecting(t))) {
             return false;
         }
         pid = id;
@@ -248,6 +258,11 @@ export function swipe(node: HTMLElement, opts: SwipeOptions = {}) {
             const dir = dirOf(dx, dy);
             axis = adx > ady ? 'x' : 'y';
             if (current.only && current.only !== axis) {
+                release(y);
+                return;
+            }
+            const sel = document.getSelection();
+            if (sel && !sel.isCollapsed) {
                 release(y);
                 return;
             }

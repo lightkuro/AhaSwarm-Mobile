@@ -77,7 +77,7 @@ Swipes are a shortcut for the two tabs next to Image, never the only way anywher
 
 - on the image area, right opens Params and left opens Output (their places in the tab bar)
 - when the picture on screen belongs to a list of more than one (the Output list, or the History grid it was opened from), a swipe that starts on the picture pages through that list instead: left for the next, right for the previous, with a short pull and spring back at either end. A swipe from the side of the screen, or on the details below the picture, still opens the sheets, and so do the edge tabs
-- in the full-screen viewer, a sideways drag on a picture at rest (not zoomed, not moved) pages the same way; any other drag moves the picture as before
+- in the full-screen viewer, a picture at rest (not zoomed, not moved) pages the same way on a sideways drag and closes on a downward one (100px or a flick; less springs back). Zoomed in, any drag moves the picture. The desktop viewer closes on a downward drag too, with its own handler (`pullDown`)
 - on an open Params panel, left closes it; on Output, right
 
 Panels follow the finger while dragging, then snap. A fling (velocity of at least 0.3) or a drag of at least 40px or 15% of the travel (whichever is smaller) opens or closes in the direction of the move; a shorter drag snaps back.
@@ -113,7 +113,13 @@ Live progress for the time away is not recoverable; SwarmUI has no way to re-att
 
 ## Progress
 
-The server sends two fractions: `overall_percent`, the share of workflow nodes finished, and `current_percent`, how far the running node is. The first is most of the way there before sampling starts (loading and encoding are most of the nodes) and then stands still, which read as "70% at step 1". So the step count is the progress shown: `trackSteps()` recovers the node's step count from the size of one increment (`1 / delta`), and `slotLabel()` gives `12/28`, or `Starting` before the first step and `Working` between stages. The Queue button, the Generate button, the Output placeholder and the queue row all use it, and the bar under the top bar follows the steps (`slotShown()`). With several images in flight the label is the average of their step progress as a percentage. This applies on desktop too.
+The server sends two fractions: `overall_percent`, the share of workflow nodes finished, and `current_percent`, how far the running node is. The first is most of the way there before sampling starts (loading and encoding are most of the nodes) and then stands still, which read as "70% at step 1". So the step count is the progress shown: `trackSteps()` recovers the node's step count from the size of one increment (`1 / delta`), and `slotLabel()` gives `12/28`, or `Starting` before the first step and `Working` between stages. The Queue button, the Generate button, the Output placeholder and the queue row all use it, and the bar under the top bar follows the steps (`slotShown()`). With several images being worked on at once the label is the average of their step progress as a percentage. This applies on desktop too.
+
+## Queue mode
+
+`ui.settings.queueMode` is `auto` by default (upstream has only `client` and `server`). `client` holds each job in the browser until the one before it ends, so any job can be cancelled on its own. `server` sends them all at once. `auto` is `server` on a touch device (`gen.serverQueue`): iOS suspends the page when the phone locks, and a job held in the browser would never be sent. The server can only interrupt a whole session, so with several jobs on it the single cancel button is disabled (`gen.canCancel()`); alone, a job can be cancelled.
+
+Jobs behind another one read `queued` (`gen.isWaiting()`) and stay out of the progress figure, so the buttons show the step count of the job being worked on. Recovery (`resume`, `reconcile`, `savePending`) skips held jobs: they were never on the server.
 
 ## Queue list
 
@@ -159,5 +165,9 @@ These are general, not Generate-only:
 - horizontal edge swipes on mobile, except those already handled by `data-swipe` or a horizontally scrolling ancestor
 
 In-app hash navigation and native undo in the prompt box are left alone.
+
+## Simple tab
+
+The Simple tab still needs its own mobile overhaul: use the sidebars and their gestures (the `ScreenPanel`s, edge chevrons, and swipes above) for the inputs and the result. Below 760px `SimplePage.svelte` currently stacks the input column above the result and scrolls the page. The workflow-list filter row already scrolls on one line, same as History and Models.
 
 Installed as a PWA, the app never writes to the URL: `ui.syncHash()` keeps the hash in `localStorage` instead of pushing history entries (so there is nothing to go back or forward to), and `openExternal()` opens Classic UI in a new tab. Sign in, sign out and impersonate stay in the app (the original SwarmUI `/Login` page is unchanged). `parseHash()` reads the stored hash on boot.
