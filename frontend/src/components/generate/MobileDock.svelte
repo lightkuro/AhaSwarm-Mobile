@@ -91,10 +91,10 @@
     <input bind:this={initFile} type="file" accept="image/*" hidden onchange={(e) => { const f = e.currentTarget.files?.[0]; if (f) void initImageFromFile(f); e.currentTarget.value = ''; }} />
     <div class="go"><GenerateControls block /></div>
     <nav class="tabs" aria-label="Generate sections">
+        {#if showHistory}{@render tabBtn('history', 'History', LHistory)}{/if}
         {@render tabBtn('params', 'Params', LSliders)}
         {@render tabBtn('image', 'Image', LImage)}
         {@render tabBtn('output', 'Output', LGrid)}
-        {#if showHistory}{@render tabBtn('history', 'History', LHistory)}{/if}
         <Menu items={moreItems} label="More browsers and tools">
             {#snippet trigger(p)}
                 <button {...p} type="button" class="tab" class:on={tab === 'more'} aria-current={tab === 'more' ? 'page' : undefined}>

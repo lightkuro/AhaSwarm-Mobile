@@ -6,7 +6,7 @@
     import LStar from '@lucide/svelte/icons/star';
     import LTrash2 from '@lucide/svelte/icons/trash-2';
     import LImages from '@lucide/svelte/icons/images';
-    import { gen, stepLabel, type OutputImage, type Slot } from '../../lib/state/gen.svelte';
+    import { gen, slotLabel, type OutputImage, type Slot } from '../../lib/state/gen.svelte';
     import { BATCH_OPTIONS, BATCH_SIZE, batchSettings } from '../../lib/state/batch.svelte';
     import { resolveUrl } from '../../lib/api/client';
     import { hasPermission } from '../../lib/api/swarm';
@@ -21,7 +21,7 @@
 
     const opts = $derived(batchSettings.values);
     type Pending = { slot: Slot; ratio?: string; lost?: boolean };
-    const badgeOf = (p: Pending) => (p.lost ? 'On server' : [`${Math.round(p.slot.overall * 100)}%`, stepLabel(p.slot)].filter(Boolean).join(' · '));
+    const badgeOf = (p: Pending) => (p.lost ? 'On server' : slotLabel(p.slot));
     const pendingOf = (j: (typeof gen.jobs)[number]): Pending[] =>
         Object.values(j.slots).filter(s => !s.done).sort((a, b) => b.index - a.index).map(slot => ({ slot, ratio: j.ratio, lost: j.detached }));
     const pending = $derived(gen.running.flatMap(pendingOf));
