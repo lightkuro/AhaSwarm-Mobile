@@ -18,7 +18,7 @@
     import type { ModelInfo } from '../../lib/api/types';
     import { resolveUrl } from '../../lib/api/client';
     import { cleanModelName, paramState } from '../../lib/state/params.svelte';
-    import { modelPreviewSrc, selectModel } from '../../lib/state/models';
+    import { isModelActive, isModelArchCorrect, isModelStarred, modelActionLabel, modelFoldersOf, modelPreviewSrc, toggleModelStar as toggleModelStarShared, useBrowserModel } from '../../lib/state/models';
     import { ui } from '../../lib/state/ui.svelte';
     import FilterMore from '../browser/FilterMore.svelte';
     import { presetState } from '../../lib/state/presets.svelte';
@@ -27,10 +27,10 @@
     import { swipe } from '../../lib/util/swipe';
     import BrowserCard from '../browser/BrowserCard.svelte';
     import BrowserSkeleton from '../browser/BrowserSkeleton.svelte';
-    import ModelInfoModal from './ModelInfoModal.svelte';
+    import ModelInfoDialog from './ModelInfoDialog.svelte';
     import WildcardEditModal from './WildcardEditModal.svelte';
     import WildcardInfoModal from './WildcardInfoModal.svelte';
-    import { cachedWildcardText, ensureWildcardText, forgetWildcardText, promptHasWildcard, toggleWildcardInPrompt, wildcardPreview, wildcardRawIsCut } from '../../lib/util/wildcard';
+    import { cachedWildcardText, ensureWildcardText, forgetWildcardText, wildcardPreview, wildcardRawIsCut } from '../../lib/util/wildcard';
 
     const SUBTYPES = [
         { id: 'Stable-Diffusion', label: 'Models' },
@@ -104,8 +104,9 @@
     const layout = $derived(formatLayout(viewFormat, ui.portrait));
 
     function setFiles(list: ModelInfo[]) {
-        files = list;
-        folders = [...new Set(files.map(f => f.name.includes('/') ? f.name.substring(0, f.name.lastIndexOf('/')) : ''))].filter(Boolean).sort();
+        const seen = new Set<string>();
+        files = list.filter(m => !seen.has(m.name) && !!seen.add(m.name));
+        folders = modelFoldersOf(files);
     }
     async function load(force = true) {
         const key = `${subtype}|${sortBy}|${sortReverse}`;
@@ -167,60 +168,14 @@
         return files.filter(f => inFolder(f.name) && (!q || (haystacks.get(f.name) ?? '').includes(q)));
     });
 
-    const starredSet = $derived(new Set(presetState.userData?.starred_models?.[subtype] ?? []));
-    const isStarred = (m: ModelInfo) => starredSet.has(m.name);
-    async function toggleModelStar(m: ModelInfo) {
-        const all: Record<string, string[]> = { ...($state.snapshot(presetState.userData?.starred_models) ?? {}) };
-        const list = (all[subtype] ?? []).filter(n => n !== m.name);
-        if (!isStarred(m)) {
-            list.push(m.name);
-        }
-        if (list.length) {
-            all[subtype] = list;
-        }
-        else {
-            delete all[subtype];
-        }
-        if (presetState.userData) {
-            presetState.userData.starred_models = all;
-        }
-        try {
-            await api.setStarredModels(all);
-        }
-        catch (e) {
-            ui.error(e);
-        }
-    }
+    const isStarred = (m: ModelInfo) => isModelStarred(subtype, m);
+    const toggleModelStar = (m: ModelInfo) => toggleModelStarShared(subtype, m);
+
     const ordered = $derived([...shown].sort((a, b) => Number(isStarred(b)) - Number(isStarred(a))));
 
-    const embedChunk = (m: ModelInfo) => `<embed:${cleanModelName(m.name)}>`;
-
-    const activeLoras = $derived(subtype === 'LoRA' ? new Set(paramState.loras.map(l => l.name)) : null);
-    const activeValue = $derived(subtype === 'Stable-Diffusion' ? paramState.values['model'] : subtype === 'VAE' ? paramState.values['vae'] : undefined);
-    const prompts = $derived(subtype === 'Embedding' ? `${paramState.values['prompt'] ?? ''} ${paramState.values['negativeprompt'] ?? ''}` : '');
-    const promptText = $derived(`${paramState.values['prompt'] ?? ''}`);
     const canEditWc = $derived(subtype === 'Wildcards' && hasPermission('edit_wildcards'));
-    function isActive(m: ModelInfo): boolean {
-        switch (subtype) {
-            case 'Stable-Diffusion':
-            case 'VAE': return activeValue === cleanModelName(m.name) || activeValue === m.name;
-            case 'LoRA': return !!activeLoras?.has(cleanModelName(m.name));
-            case 'Embedding': return prompts.includes(embedChunk(m));
-            case 'Wildcards': return promptHasWildcard(promptText, m.name);
-            default: return false;
-        }
-    }
-
-    function actionLabel(m: ModelInfo): string {
-        switch (subtype) {
-            case 'Stable-Diffusion': return 'Use model';
-            case 'VAE': return 'Use VAE';
-            case 'LoRA': return isActive(m) ? 'Remove LoRA' : 'Add LoRA';
-            case 'Embedding': return isActive(m) ? 'Remove from prompt' : (m.is_negative_embedding ? 'Add to negative' : 'Add to prompt');
-            case 'Wildcards': return isActive(m) ? 'Remove wildcard' : 'Add wildcard';
-            default: return '';
-        }
-    }
+    const isActive = (m: ModelInfo) => isModelActive(subtype, m);
+    const actionLabel = (m: ModelInfo) => modelActionLabel(subtype, m);
 
     // mobile: a card has no button for its main action, so the picture says what a tap does
     function tapMark(m: ModelInfo): { label: string; on: boolean } {
@@ -230,31 +185,7 @@
     }
 
     // classic browser click callbacks
-    function use(m: ModelInfo) {
-        switch (subtype) {
-            case 'Stable-Diffusion':
-                selectModel(cleanModelName(m.name), { ...m, name: cleanModelName(m.name) });
-                break;
-            case 'VAE':
-                paramState.set('vae', cleanModelName(m.name));
-                break;
-            case 'LoRA':
-                paramState.toggleLora(m.name, m as any);
-                break;
-            case 'Embedding': {
-                const key = m.is_negative_embedding ? 'negativeprompt' : 'prompt';
-                const chunk = embedChunk(m);
-                const cur = `${paramState.values[key] ?? ''}`;
-                paramState.set(key, cur.endsWith(chunk) ? cur.slice(0, -chunk.length).trim() : `${cur} ${chunk}`.trim());
-                break;
-            }
-            case 'Wildcards':
-                toggleWildcardInPrompt(m.name); // classic wildcardHelpers.selectWildcard
-                break;
-            default:
-                selected = m;
-        }
-    }
+    const use = (m: ModelInfo) => { if (!useBrowserModel(subtype, m)) { selected = m; } };
 
     let wcEdit = $state<{ name: string; raw: string; image?: string } | null>(null);
     let wcMenu: Menu | undefined = $state();
@@ -351,12 +282,13 @@
                 <VirtualGrid items={ordered} key={(m: ModelInfo) => m.name} {...layout} class={formatClass(viewFormat)} label={subtype}>
                     {#snippet item(m: ModelInfo)}
                         {@const wc = subtype === 'Wildcards'}
-                        <BrowserCard labelFit={labelFit(viewFormat, ui.portrait)} src={modelPreviewSrc(m.preview_image || m.image)} placeholder="No preview"
+                        <BrowserCard thumb={isListFormat(viewFormat) ? 96 : layout.rowHeight * 2} labelFit={labelFit(viewFormat, ui.portrait)} src={modelPreviewSrc(m.preview_image || m.image)} placeholder="No preview"
                             title={wc ? (m.name.split('/').pop() ?? m.name) : (m.title || clean(m.name.split('/').pop() ?? m.name))}
                             subtitle={wc ? (m.name.includes('/') ? m.name.slice(0, m.name.lastIndexOf('/')) : '') : (m.author ? `by ${m.author}` : '')}
                             facts={isCards && !wc ? modelFacts(m, subtype, viewFormat.startsWith('Small') ? 'small' : 'card') : []}
                             description={wc ? (isCards ? wildcardPreview(m.raw) : '') : (isCards && strip(m.description) ? descriptionHtml(m.description) : '')} html={!wc}
                             selected={isActive(m)} onclick={() => use(m)} mark={ui.mobile ? tapMark(m) : null}
+                            dimmed={!wc && subtype !== 'Stable-Diffusion' && !isActive(m) && !m.loaded && !isModelArchCorrect(m)}
                             ontitleclick={() => (selected = m)}
                             oncontextmenu={canEditWc ? (e: MouseEvent) => openWcMenu(m, e) : undefined}
                             ontileclick={(e: MouseEvent) => { if (isListFormat(viewFormat) && !(e.target as HTMLElement).closest('button, a, .desc')) use(m); }}>
@@ -369,7 +301,7 @@
                                     <span class="c-l mono">{m.name}</span>
                                     <span class="c-m">{m.class || m.architecture || ''}</span>
                                     <span class="c-s">{m.standard_width ? `${m.standard_width}×${m.standard_height}` : ''}</span>
-                                    <span class="c-l chips">{#each triggers as t (t)}<CopyChip value={t} label="Copy trigger phrase {t}" />{/each}</span>
+                                    <span class="c-l chips">{#each triggers as t, i (`${i}:${t}`)}<CopyChip value={t} label="Copy trigger phrase {t}" />{/each}</span>
                                     <span class="c-m">{(m.tags ?? []).join(', ')}</span>
                                     <span class="c-xl">{strip(m.usage_hint) || strip(m.description)}</span>
                                 {/if}
@@ -396,7 +328,7 @@
         {/if}
         {#if selected && subtype !== 'Wildcards'}
             {@const m = selected}
-            <ModelInfoModal model={m} {subtype} {folders} starred={isStarred(m)} active={isActive(m)} actionLabel={actionLabel(m)} onuse={() => use(m)} onstar={() => toggleModelStar(m)} onclose={() => (selected = null)} onreload={() => load()} onfileschanged={reloadAll} onsearchauthor={(author: string) => { search = author; selected = null; }} />
+            <ModelInfoDialog model={m} {subtype} {folders} onclose={() => (selected = null)} onreload={() => load()} onfileschanged={reloadAll} onsearchauthor={(author: string) => { search = author; selected = null; }} />
         {/if}
     </div>
     </div>

@@ -70,9 +70,8 @@
 .ui-dense .ui-ta { padding-top: 2.5px; padding-bottom: 2.5px; }
 input[type="search"]::-webkit-search-cancel-button { display: none; }
 button, a, input, textarea, label, summary, [role="button"] { touch-action: manipulation; }
-/* iOS zooms into any focused text field under 16px, single-line or textarea */
 .ui-ta { font-size: var(--text-ui); line-height: 19px; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-@media (pointer: coarse) { input:not([type=button]):not([type=submit]):not([type=reset]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=file]) { font-size: 16px; } .ui-ta { font-size: 16px; } .ui-dense .ctl { height: var(--spacing-ctl); line-height: 1; } .ui-dense .ctl-icon { width: var(--spacing-ctl); } .ui-dense .ui-ta { padding-top: 6.5px; padding-bottom: 6.5px; } }
+@media (pointer: coarse) { .ui-dense .ctl { height: var(--spacing-ctl); line-height: 1; } .ui-dense .ctl-icon { width: var(--spacing-ctl); } .ui-dense .ui-ta { padding-top: 6.5px; padding-bottom: 6.5px; } }
 
 .tag-inc { background: var(--color-success-bg); color: var(--color-success-fg); } .tag-exc { background: var(--color-danger-soft); color: var(--color-danger-fg); }
 .c-views { color: #7d9fcc; } .c-likes { color: #c98393; } .c-ch { color: #6fb0a6; } .c-rate { color: #c9b26f; }
@@ -98,9 +97,7 @@ button, a, input, textarea, label, summary, [role="button"] { touch-action: mani
 .shim:has(> img.fade-img:not(.ld):not(.x)), .shim.is-loading { overflow: hidden; }
 .shim:has(> img.fade-img:not(.ld):not(.x))::before, .shim.is-loading::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(90deg, transparent 0, var(--color-skeleton-wave) 50%, transparent 100%); transform: translateX(-100%); animation: wave 1.4s ease-in-out infinite; will-change: transform; }
 @keyframes wave { to { transform: translateX(100%); } }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
-}
+:root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after { animation: none !important; transition: none !important; }
 
 /* Chromium uses ::-webkit-scrollbar only when scrollbar-width/color are auto */
 .scroll-main { scrollbar-width: auto; scrollbar-color: auto; }

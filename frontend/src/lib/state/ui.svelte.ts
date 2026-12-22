@@ -1,7 +1,7 @@
 import { load, save } from '../util/storage';
 import { api, hasPermission } from '../api/swarm';
 import { canOpenPage, subFromHash, subHash, subPages } from '../nav';
-import { toast as uiToast, dismiss as uiDismiss, THEMES, type ContrastMode } from '$ahakit';
+import { toast as uiToast, dismiss as uiDismiss, THEMES, type ContrastMode, type MotionMode } from '$ahakit';
 import { pwa } from '../pwa.svelte';
 
 function migrate(s: LocalSettings): LocalSettings {
@@ -31,6 +31,9 @@ function migrate(s: LocalSettings): LocalSettings {
     }
     if (!['auto', 'on', 'off'].includes(s.contrast)) {
         s.contrast = 'auto';
+    }
+    if (!['auto', 'on', 'off'].includes(s.motion)) {
+        s.motion = 'auto';
     }
     if (![80, 104, 160, 240].includes(s.historyThumbSize)) {
         s.historyThumbSize = defaults.historyThumbSize;
@@ -101,6 +104,7 @@ export interface OutputOptions {
     showSpinners: boolean;
     separateBatches: boolean;
     playVideos: boolean;
+    switchToCurrent: boolean;
 }
 
 export interface LocalSettings {
@@ -109,6 +113,7 @@ export interface LocalSettings {
     browserFit: 'contain' | 'cover';
     theme: string;
     contrast: ContrastMode;
+    motion: MotionMode;
     hideClassicButton: boolean;
     hideTitle: boolean;
     hideFolderDepth: boolean;
@@ -117,6 +122,10 @@ export interface LocalSettings {
     lastCustomAccent: string;
     historyThumbSize: number;
     ctrlEnterGenerates: boolean;
+    // auto: the server keeps the queue on touch devices, the browser elsewhere
+    queueMode: 'auto' | 'client' | 'server';
+    editorDisable: 'none' | 'refiner' | 'segment' | 'both';
+    skipHighResWarning: boolean;
     modelPlaceholder: 'icon' | 'swarm';
     imageActions: 'overlay' | 'above-metadata';
     hiddenImageActions: string[];
@@ -130,6 +139,7 @@ const defaults: LocalSettings = {
     browserFit: 'contain',
     theme: 'dark',
     contrast: 'auto',
+    motion: 'auto',
     accents: {},
     lastCustomAccent: '',
     hideClassicButton: false,
@@ -138,6 +148,9 @@ const defaults: LocalSettings = {
     keepTabAwake: false,
     historyThumbSize: 104,
     ctrlEnterGenerates: true,
+    queueMode: 'auto',
+    editorDisable: 'none',
+    skipHighResWarning: false,
     modelPlaceholder: 'icon',
     imageActions: 'overlay',
     hiddenImageActions: ['upscale2x'],
@@ -211,13 +224,42 @@ class UiState {
     portrait = $state(typeof matchMedia === 'function' && matchMedia(PORTRAIT_MQ).matches);
     historyPath = $state<string | null>(null);
     historyFilter = $state<string | null>(null);
-    confirmReq = $state<{ title: string; message: string; confirmLabel: string; danger: boolean; size: 'sm' | 'md'; resolve: (ok: boolean) => void } | null>(null);
+    confirmReq = $state<{ title: string; message: string; confirmLabel: string; danger: boolean; size: 'sm' | 'md'; optionLabel?: string; resolve: (ok: boolean, option?: boolean) => void } | null>(null);
+    private highResAsking = false;
     // Promise-based confirm modal (AhaKit ConfirmDialog), used instead of window.confirm
-    ask(title: string, message: string, opts: { confirmLabel?: string; danger?: boolean; size?: 'sm' | 'md' } = {}): Promise<boolean> {
+    ask(title: string, message: string, opts: { confirmLabel?: string; danger?: boolean; size?: 'sm' | 'md'; optionLabel?: string } = {}): Promise<boolean> {
+        return this.askOption(title, message, opts).then(r => r.ok);
+    }
+    private askOption(title: string, message: string, opts: { confirmLabel?: string; danger?: boolean; size?: 'sm' | 'md'; optionLabel?: string }): Promise<{ ok: boolean; option: boolean }> {
         this.confirmReq?.resolve(false);
         return new Promise(resolve => {
-            this.confirmReq = { title, message, confirmLabel: opts.confirmLabel ?? 'Confirm', danger: opts.danger ?? true, size: opts.size ?? 'sm', resolve };
+            this.confirmReq = { title, message, confirmLabel: opts.confirmLabel ?? 'Confirm', danger: opts.danger ?? true, size: opts.size ?? 'sm', optionLabel: opts.optionLabel, resolve: (ok, option) => resolve({ ok, option: !!option }) };
         });
+    }
+
+    // side length is sqrt(width * height), as in SwarmUI
+    async confirmHighRes(input: Record<string, any>): Promise<boolean> {
+        const w = Number(input['width']), h = Number(input['height']);
+        const side = w > 0 && h > 0 ? Math.round(Math.sqrt(w * h)) : Number(input['sidelength']) || 0;
+        if (side <= 2048 || this.settings.skipHighResWarning) {
+            return true;
+        }
+        if (this.highResAsking) {
+            return false;
+        }
+        this.highResAsking = true;
+        try {
+            const size = w > 0 && h > 0 ? w + '×' + h + ' (side length ' + side + ')' : 'side length ' + side;
+            const r = await this.askOption('High resolution', 'Generating at ' + size + ". This is dangerous if you don't have a lot of VRAM.", { confirmLabel: 'Generate', danger: true, optionLabel: "Don't remind me again" });
+            if (r.ok && r.option) {
+                this.settings.skipHighResWarning = true;
+                this.saveSettings();
+            }
+            return r.ok;
+        }
+        finally {
+            this.highResAsking = false;
+        }
     }
     sub = $state<Record<string, string>>({
         utilities: localStorage.getItem('ahaswarm.util.tab') ?? 'info',

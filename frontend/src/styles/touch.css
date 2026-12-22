@@ -13,6 +13,8 @@
     }
     .ctl, .ui-dense .ctl { height: 44px; padding: 0 14px; font-size: 14px; }
     .ctl-icon, .ui-dense .ctl-icon { width: 44px; padding: 0; }
+    /* typing needs the bigger text, whether or not the browser would zoom in on less */
+    input:not([type=button], [type=submit], [type=reset], [type=checkbox], [type=radio], [type=range], [type=color], [type=file]), .ui-ta { font-size: 16px; }
     .ctl svg { width: 18px; height: 18px; }
     :root .ui-menu [data-i], :root .ui-menu.dense [data-i] { min-height: 44px; font-size: 14px; }
     .chip { min-height: 32px; }

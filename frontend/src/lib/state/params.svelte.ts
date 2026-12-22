@@ -85,7 +85,8 @@ function modelFeatureFlags(m: CurrentModel | null): { add: string[]; remove: str
     anyCompat(['stable-diffusion-v1', 'stable-diffusion-xl-v1'], 'model_has_ipadapter');
     anyCompat(['stable-diffusion-v1', 'stable-diffusion-v2', 'stable-diffusion-xl-v1'], 'supports_reference_only');
     anyCompat(['stable-diffusion-v1', 'stable-diffusion-v2', 'stable-diffusion-xl-v1'], 'supports_hypertile');
-    anyCompat(['genmo-mochi-1', 'lightricks-ltx-video', 'hunyuan-video', 'nvidia-cosmos-1', 'wan-21', 'wan-22', 'kandinsky5-vidlite', 'kandinsky5-vidpro', 'minimax-h3'], 'text2video');
+    // h3 image shares the h3 prefix but is not a video model
+    anyCompat(compat === 'minimax-h3-image' ? [] : ['genmo-mochi-1', 'lightricks-ltx-video', 'hunyuan-video', 'nvidia-cosmos-1', 'wan-21', 'wan-22', 'kandinsky5-vidlite', 'kandinsky5-vidpro', 'minimax-h3'], 'text2video');
     anyCompat(['ace-step-1_5', 'minimax-music-3', 'yue-2'], 'text2audio');
     anyCompat(['ace-step-1_5'], 'audio_ace_inputs');
     return { add, remove };
@@ -221,6 +222,7 @@ class ParamState {
     groupToggles = $state<Record<string, boolean>>({});
     groupOpen = $state<Record<string, boolean>>({});
     filter = $state('');
+    private persistTimer: ReturnType<typeof setTimeout> | undefined;
     // classic doParamHides
     managedParams = $state<string[]>([]);
     // classic getGenInput hooks, run before overrides
@@ -474,6 +476,7 @@ class ParamState {
             localStorage.setItem('last_comfy_workflow_input', JSON.stringify({ params: built.params, retained: built.retained, paramVal: built.paramVal }));
         }
         catch { }
+        this.schedulePersist();
     }
 
     // classic comfyParamsDisable
@@ -489,6 +492,7 @@ class ParamState {
         this.groups = saved.groups;
         this.values = saved.values;
         this.toggles = saved.toggles;
+        this.schedulePersist();
     }
 
     private restoreComfy(): void {
@@ -521,6 +525,15 @@ class ParamState {
             this.values['model'] = m.name;
         }
         this.applyAspectRatio();
+        this.schedulePersist();
+    }
+
+    schedulePersist(): void {
+        if (!this.loaded) {
+            return;
+        }
+        clearTimeout(this.persistTimer);
+        this.persistTimer = setTimeout(() => this.persist(), 400);
     }
 
     persist(): void {
@@ -623,12 +636,12 @@ class ParamState {
         let f = this.filter.trim().toLowerCase();
         const hideUnaltered = f.includes('<unaltered>');
         f = f.split('<unaltered>').join('').trim();
-        const altered = this.isAltered(p);
-        if (hideUnaltered && !altered) {
-            return false;
-        }
-        if (!showAdvanced && !altered && (p.advanced || (p.group && this.groups[p.group]?.advanced))) {
-            return false;
+        // only call isAltered when it can change visibility
+        const maybeAdvanced = !!(p.advanced || (p.group && this.groups[p.group]?.advanced));
+        if (hideUnaltered || (!showAdvanced && maybeAdvanced)) {
+            if (!this.isAltered(p)) {
+                return false;
+            }
         }
         if (this.dependencyHidden(p)) {
             return false;
@@ -728,11 +741,38 @@ class ParamState {
         if (id === 'aspectratio' || id === 'sidelength') {
             this.applyAspectRatio();
         }
+        this.schedulePersist();
     }
 
+    // classic prompt image resolution buttons
+    useImageResolution(mode: 'closest' | 'ratio' | 'rounded' | 'exact', w: number, h: number): void {
+        if (mode === 'closest') {
+            let best = '1:1', diff = Infinity;
+            for (const ar of ASPECT_RATIOS) {
+                const d = Math.abs(ar.width / ar.height - w / h);
+                if (d < diff) {
+                    best = ar.id;
+                    diff = d;
+                }
+            }
+            this.set('aspectratio', best);
+            return;
+        }
+        this.set('aspectratio', 'Custom');
+        if (mode === 'ratio') {
+            const width = Math.round(Math.sqrt(512 * 512 * (w / h)));
+            const height = Math.round(512 * 512 / width);
+            this.set('width', roundTo(width * (this.model?.width || 512) / 512, 32));
+            this.set('height', roundTo(height * (this.model?.height || 512) / 512, 32));
+            return;
+        }
+        this.set('width', mode === 'rounded' ? roundTo(w, 32) : w);
+        this.set('height', mode === 'rounded' ? roundTo(h, 32) : h);
+    }
     // classic swap_aspectratio_button
     swapResolution(): void {
         [this.values['width'], this.values['height']] = [this.values['height'], this.values['width']];
+        this.schedulePersist();
     }
 
     applyAspectRatio(): void {
@@ -753,6 +793,7 @@ class ParamState {
         const [w, h] = ratio.read(tw, th, this.resolutionPrecision(), alt);
         this.values['width'] = w;
         this.values['height'] = h;
+        this.schedulePersist();
     }
 
     // classic resolution group label: "Resolution: AR (WxH)"
@@ -783,6 +824,7 @@ class ParamState {
             }
             applied.push(key);
         }
+        this.schedulePersist();
         return applied;
     }
 
@@ -802,6 +844,7 @@ class ParamState {
             }
         }
         this.applyAspectRatio();
+        this.schedulePersist();
     }
 
     reuseMetadata(raw: string | Record<string, any>): string[] {
@@ -872,6 +915,7 @@ class ParamState {
                 this.toggles[p.id] = false;
             }
         }
+        this.schedulePersist();
         return applied;
     }
 
@@ -973,6 +1017,7 @@ class ParamState {
         if (this.byId['loraweights']?.toggleable) {
             this.toggles['loraweights'] = on;
         }
+        this.schedulePersist();
     }
 
     setLoraWeight(name: string, weight: number): void {

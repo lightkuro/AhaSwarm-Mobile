@@ -47,12 +47,13 @@ export function imageSets(outputs: OutputImage[]): OutputImage[][] {
     return [...sets.values()].map(s => (s.length > 1 ? [...s.filter(o => !o.intermediate), ...s.filter(o => o.intermediate)] : s));
 }
 
-const MAX_OUTPUTS = 300;
 const MAX_DATA_OUTPUTS = 30;
 function capOutputs(list: OutputImage[]): OutputImage[] {
     let data = 0;
     const kept = list.filter(o => !o.src.startsWith('data:') || ++data <= MAX_DATA_OUTPUTS);
-    return kept.length > MAX_OUTPUTS ? kept.slice(0, MAX_OUTPUTS) : kept;
+    // classic user setting MaxBatchRetain
+    const max = Math.max(1, parseInt(`${userSettings.get('ui.maxbatchretain', 10000)}`) || 10000);
+    return kept.length > max ? kept.slice(0, max) : kept;
 }
 
 function requestedRatio(input: Record<string, unknown>): string | undefined {
@@ -117,6 +118,8 @@ export function slotShown(s: Slot): number {
     return s.steps ? s.current : 0;
 }
 
+const begun = (s: Slot) => s.overall > 0 || !!s.seen || s.done;
+
 export function slotLabel(s: Slot): string {
     return stepLabel(s) || (s.seen ? 'Working' : 'Starting');
 }
@@ -152,6 +155,8 @@ export interface Job {
     // newest History file when this started: recovery only takes files newer than it
     mark?: string;
     preview?: boolean;
+    // held on the client until the job before it ends, so cancelling it never reaches the server
+    connect?: (onMessage: (m: GenWSMessage) => void) => WSHandle;
 }
 
 // a phone suspends a background page and drops its sockets; the server finishes the job regardless
@@ -197,8 +202,25 @@ class GenState {
     jobs = $state<Job[]>([]);
     // newest first
     outputs = $state.raw<OutputImage[]>([]);
-    current = $state.raw<OutputImage | null>(null); // swapped whole, never mutated
+    #current = $state.raw<OutputImage | null>(null); // swapped whole, never mutated
+    get current(): OutputImage | null {
+        return this.#current;
+    }
+    set current(v: OutputImage | null) {
+        this.#current = v;
+        this.previewPick = null; // choosing an image leaves a picked preview
+    }
     livePreview = $state<string | null>(null);
+    // batch preview picked into the current image, until its final image arrives
+    previewPick = $state.raw<{ jobId: number; index: number } | null>(null);
+    pickedPreview = $derived.by(() => {
+        const p = this.previewPick;
+        if (!p) return null;
+        const job = this.jobs.find(j => j.id === p.jobId);
+        const slot = job?.slots[`${p.jobId}-${p.index}`];
+        if (!job || job.state !== 'running' || !slot || slot.done) return null;
+        return { src: slot.preview, ratio: job.ratio };
+    });
     status = $state<CurrentStatus | null>(null);
     statusError = $state<string | null>(null);
     updating = $state(false);
@@ -231,7 +253,10 @@ class GenState {
     });
     ordered = $derived(this.batchGroups.flatMap(g => g.sets.flat()));
     progress = $derived.by(() => {
-        const slots = this.running.flatMap(j => Object.values(j.slots)).filter(s => !s.done);
+        const open = this.running.filter(j => !j.connect).flatMap(j => Object.values(j.slots)).filter(s => !s.done);
+        // jobs waiting their turn would only drag the figure down: show the ones being worked on
+        const active = open.filter(begun);
+        const slots = active.length ? active : open;
         if (!slots.length) {
             return null;
         }
@@ -351,7 +376,7 @@ class GenState {
         const away = this.hiddenAt ? Date.now() - this.hiddenAt : 0;
         this.hiddenAt = 0;
         for (const j of this.running) {
-            if (j.detached) {
+            if (j.detached || j.connect) {
                 continue;
             }
             const state = j.handle?.socket.readyState;
@@ -385,7 +410,7 @@ class GenState {
             return;
         }
         try {
-            const list = this.running.filter(j => !j.preview).map(j => ({ prompt: j.prompt, images: Object.values(j.slots).filter(s => !s.done && s.index >= 0).length, started: j.started, ratio: j.ratio, mark: j.mark }));
+            const list = this.running.filter(j => !j.preview && !j.connect).map(j => ({ prompt: j.prompt, images: Object.values(j.slots).filter(s => !s.done && s.index >= 0).length, started: j.started, ratio: j.ratio, mark: j.mark }));
             if (list.length) {
                 localStorage.setItem(PENDING_KEY, JSON.stringify(list));
             }
@@ -454,7 +479,7 @@ class GenState {
         const now = Date.now();
         const idle = !(g.waiting_gens || g.live_gens || g.loading_models || g.waiting_backends);
         for (const j of this.running) {
-            if (j.detached) {
+            if (j.detached || j.connect) {
                 continue;
             }
             if (j.watchUntil && now > j.watchUntil) {
@@ -532,6 +557,7 @@ class GenState {
                 this.newest = `${outputPrefix()}/${files[0].src}`;
             }
             this.savePending();
+            this.pump();
             if (found) {
                 ui.toast(`Picked up ${found} image${found === 1 ? '' : 's'} that finished while this page was away.`, 'success');
             }
@@ -544,7 +570,7 @@ class GenState {
         }
     }
 
-    generate(overrides: Record<string, any> = {}, withPresets = true): void {
+    async generate(overrides: Record<string, any> = {}, withPresets = true, post?: (input: Record<string, any>) => void): Promise<void> {
         if (!paramState.loaded) {
             ui.toast('Parameters are still loading.', 'warning');
             return;
@@ -552,6 +578,10 @@ class GenState {
         const input = paramState.buildInput(overrides);
         if (withPresets && presetState.current.length) {
             input['presets'] = [...presetState.current]; // classic getGenInput: server applies the current preset stack
+        }
+        post?.(input); // classic postCollectRun
+        if (!(await ui.confirmHighRes(input))) {
+            return;
         }
         if (!input['model']) {
             ui.toast('Pick a model first (Models tab or the model selector).', 'warning');
@@ -609,10 +639,63 @@ class GenState {
         this.schedulePoll(2000);
         this.refreshStatus();
         const live = this.jobs[0];
-        if (!isPreview && touchDevice()) {
+        live.connect = connect;
+        this.pump();
+        this.savePending();
+    }
+
+    // a phone suspends the page when it locks, and a job held here would never be sent: there the server keeps the queue
+    get serverQueue(): boolean {
+        const m = ui.settings.queueMode;
+        return m === 'server' || (m === 'auto' && touchDevice());
+    }
+
+    // held here, or on the server behind another job of ours
+    isWaiting(job: Job): boolean {
+        if (job.connect) {
+            return true;
+        }
+        const started = (j: Job) => Object.values(j.slots).some(begun);
+        return !job.detached && !started(job) && this.running.some(j => j !== job && started(j));
+    }
+
+    // the server can only interrupt the whole session, so one job can be stopped while it is the only one there
+    canCancel(job: Job): boolean {
+        return !!job.connect || !this.running.some(j => j !== job && !j.connect);
+    }
+
+    // one job on the server at a time: the next held job starts when the one before it ends or is cancelled
+    private interrupting = false;
+
+    private pump(): void {
+        if (this.interrupting) {
+            return;
+        }
+        const waiting = this.jobs.filter(j => j.state === 'running' && j.connect);
+        if (this.serverQueue) {
+            // server-side queue: every gen goes to the server at once, as before
+            for (const j of [...waiting].reverse()) {
+                this.launch(j);
+            }
+            return;
+        }
+        if (this.running.some(j => j.handle || j.detached)) {
+            return;
+        }
+        const next = waiting[waiting.length - 1];
+        if (next) {
+            this.launch(next);
+        }
+    }
+
+    private launch(live: Job): void {
+        const connect = live.connect!;
+        live.connect = undefined;
+        const images = live.images;
+        live.lastMsg = Date.now();
+        if (!live.preview && touchDevice()) {
             void this.markHistory(live);
         }
-        this.savePending();
         const slot = (bi: string): Slot => {
             const key = `${live.id}-${bi}`;
             if (!live.slots[key]) {
@@ -671,14 +754,20 @@ class GenState {
                     if (out.intermediate) {
                         live.intermediates++;
                     }
-                    if (!isPreview) {
+                    if (!live.preview) {
                         this.outputs = capOutputs([out, ...this.outputs]);
                         if (!out.src.startsWith('data:') && !out.intermediate) {
                             this.newest = out.src;
                         }
                     }
+                    const pick = this.previewPick;
+                    if (pick && !out.intermediate && pick.jobId === live.id && pick.index === Number(m.image.batch_index)) {
+                        // the picked preview finished: show its result
+                        this.previewPick = null;
+                        this.current = out;
+                    }
                     // classic gotImageResult: swap unless Auto Swap To Images is off and something is shown
-                    if (isPreview || batchSettings.values.autoSwapImages || !this.current) {
+                    else if (!pick && (live.preview || batchSettings.values.autoSwapImages || !this.current)) {
                         this.current = out;
                     }
                     this.livePreview = null;
@@ -708,12 +797,17 @@ class GenState {
                 ui.error(e);
             }
         }).finally(() => {
+            live.handle = undefined;
             if (live.detached && live.state === 'running') {
                 this.refreshStatus();
                 return;
             }
+            this.pump();
             for (const s of Object.values(live.slots)) {
                 s.done = true;
+            }
+            if (this.previewPick?.jobId === live.id) {
+                this.previewPick = null; // ended without a result (interrupted or failed)
             }
             if (!this.running.length) {
                 this.livePreview = null;
@@ -779,6 +873,7 @@ class GenState {
         }
         if (Number(paramState.values['seed']) === -1) {
             paramState.values['seed'] = 1;
+            paramState.schedulePersist();
         }
         this.previewTimer = window.setInterval(() => {
             if (!this.running.length && paramState.loaded) {
@@ -829,7 +924,19 @@ class GenState {
         }
     }
 
+    pickPreview(jobId: number, index: number): void {
+        this.previewPick = { jobId, index };
+    }
+
+    // running queue item: its first unfinished image, else the first one
+    pickJobPreview(job: Job): void {
+        const slots = Object.values(job.slots).filter(s => s.index >= 0).sort((a, b) => a.index - b.index);
+        const slot = slots.find(s => !s.done) ?? slots[0];
+        this.previewPick = { jobId: job.id, index: slot?.index ?? 0 };
+    }
+
     setCurrent(src: string, metadata: string | null, batch = 'history', thumb?: string): void {
+        this.previewPick = null;
         this.current = { src, metadata, batch, jobId: 0, time: Date.now(), thumb };
         this.livePreview = null;
     }
@@ -880,7 +987,21 @@ class GenState {
         }
         job.state = 'interrupted';
         noteJobCompletion(job);
+        job.connect = undefined;
+        const launched = (!!job.handle || !!job.detached) && this.canCancel(job);
         job.handle?.close();
+        if (launched) {
+            // only this job is on the server, so interrupting the session stops just it
+            this.interrupting = true;
+            try {
+                await api.interruptAll(false);
+            }
+            catch (e) {
+                ui.error(e);
+            }
+            this.interrupting = false;
+        }
+        this.pump();
         this.savePending();
         this.refreshStatus();
     }
@@ -903,6 +1024,7 @@ class GenState {
         }
         for (const j of jobs) {
             noteJobCompletion(j);
+            j.connect = undefined;
             j.handle?.close();
         }
         this.savePending();

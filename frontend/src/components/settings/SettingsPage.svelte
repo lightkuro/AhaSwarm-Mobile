@@ -2,10 +2,11 @@
     import { tick, untrack } from 'svelte';
     import { ui } from '../../lib/state/ui.svelte';
     import { paramState } from '../../lib/state/params.svelte';
+    import { gen } from '../../lib/state/gen.svelte';
     import { presetState } from '../../lib/state/presets.svelte';
     import { getSessionInfo, swarmRoot } from '../../lib/api/client';
     import { prehashPassword } from '../../lib/util/password';
-    import { Button, ColorSwatches, FormRow, Grid, Icon, Modal, Menu, SegmentedControl, Dropdown, EmptyState, Field, InfoButton, KeyValueList, ParamGroup, SearchGroup, SearchItem, SearchScope, SettingsSearch, Tabs, TextInput, Toggle, provideSearch, THEMES, setTheme, themeAccentOptions, themeLabel, type ContrastMode } from '../ui';
+    import { Button, ColorSwatches, FormRow, Grid, Icon, Modal, Menu, SegmentedControl, Dropdown, EmptyState, Field, InfoButton, KeyValueList, ParamGroup, SearchGroup, SearchItem, SearchScope, SettingsSearch, Tabs, TextInput, Toggle, provideSearch, THEMES, setTheme, themeAccentOptions, themeLabel, type ContrastMode, type MotionMode } from '../ui';
     import LSearchX from '@lucide/svelte/icons/search-x';
     import { api, hasPermission } from '../../lib/api/swarm';
     import { userSettings } from '../../lib/state/usersettings.svelte';
@@ -18,6 +19,7 @@
     import LRefresh from '@lucide/svelte/icons/refresh-cw';
     import LSettings from '@lucide/svelte/icons/settings-2';
     import LSliders from '@lucide/svelte/icons/sliders-horizontal';
+    import LListOrdered from '@lucide/svelte/icons/list-ordered';
     import LUser from '@lucide/svelte/icons/user';
     import LKey from '@lucide/svelte/icons/key';
     import LInfo from '@lucide/svelte/icons/info';
@@ -36,7 +38,31 @@
     const tabs = $derived(subPages('settings'));
 
     const session = getSessionInfo();
+    // on the fly only, not saved
+    let hideClassicOnly = $state(true);
+    // classic ui-only user settings ahaswarm never reads
+    const UNUSED_SWARM_SETTINGS = ['theme', 'hintformat', 'hoverdelayseconds', 'language', 'maxpromptlines', 'centerimagealwaysgrow', 'autoswapimagesincludesfullview', 'buttonsundermainimages', 'imagemetadataformat', 'imagehistoryserverfilter', 'ui.presetlistdetailsfields', 'ui.copytriggerphrasewithtrailingcomma', 'ui.hideerrormessages', 'ui.imageshiftingcycles', 'ui.defaulthidemetadatainfullview', 'ui.interpretedpromptontop', 'audio.videoaudiobehavior'];
+    // classic-only server settings ahaswarm never shows (login/register pages, classic tab title)
+    // the default user section repeats the user settings, so hide the same classic-only ones there
+    const UNUSED_SERVER_SETTINGS = ['userauthorization.instancetitle', 'userauthorization.loginnotice', 'userauthorization.registration.registernotice', ...UNUSED_SWARM_SETTINGS.map(k => `defaultuser.${k}`)];
     function save() { ui.saveSettings(); }
+
+    let queueKey = $state(0);
+
+    async function setQueueMode(v: 'auto' | 'client' | 'server') {
+        if (v === ui.settings.queueMode) {
+            return;
+        }
+        if (gen.running.length && !(await ui.ask('Interrupt current generations?', 'Changing the queue mode interrupts the running and queued generations.', { confirmLabel: 'Interrupt', danger: true }))) {
+            queueKey++; // redraw the dropdown with the old value
+            return;
+        }
+        if (gen.running.length) {
+            await gen.interrupt(false);
+        }
+        ui.settings.queueMode = v;
+        save();
+    }
     const imageActionItems = $derived(IMAGE_ACTIONS.map(a => ({
         label: a.label,
         checked: imageActionOn(a.id),
@@ -82,40 +108,66 @@
     });
 </script>
 
+{#snippet tabsInfo()}
+    <InfoButton label="Settings tabs" text={"AhaSwarm is this frontend's own preferences, kept in this browser and saved with the account.\nUser Settings are per-account SwarmUI settings saved on the server.\nServer Settings are the server-wide SwarmUI config; changing them affects everyone."} />
+{/snippet}
+{#snippet hideToggle()}
+    <div><Toggle size="sm" label="Hide classic only settings" title="Hide SwarmUI settings that only affect the classic UI" bind:checked={hideClassicOnly} /></div>
+{/snippet}
+
 <div class="aha-page">
     <div class="settings-tabs">
         <Tabs {tabs} value={mode === 'aha' ? 'aha' : swarmTab} onchange={(id: string) => ui.setSub('settings', id)} label="Settings sections" />
-        <InfoButton label="Settings tabs" text={"AhaSwarm is this frontend's own preferences, kept in this browser and saved with the account.\nUser Settings are per-account SwarmUI settings saved on the server.\nServer Settings are the server-wide SwarmUI config; changing them affects everyone."} />
+        {#if !ui.mobile}
+            {@render tabsInfo()}
+            {#if mode === 'swarm'}<Toggle size="sm" label="Hide classic only settings" title="Hide SwarmUI settings that only affect the classic UI" bind:checked={hideClassicOnly} />{/if}
+        {/if}
     </div>
     <div class="aha-body aha-secs">
     {#if mode === 'swarm'}
         <div class="swarm">
             {#if swarmTab === 'server' && canServer}
-                {#key 'server'}<SettingsTree label="Server settings" load={async () => (await api.listServerSettings()).settings} save={hasPermission('edit_server_settings') ? (a: Record<string, any>) => api.changeServerSettings(a) : undefined} />{/key}
+                {#key 'server'}<SettingsTree searchEnd={ui.mobile ? tabsInfo : undefined} belowSearch={ui.mobile ? hideToggle : undefined} label="Server settings" hide={hideClassicOnly ? UNUSED_SERVER_SETTINGS : undefined} load={async () => (await api.listServerSettings()).settings} save={hasPermission('edit_server_settings') ? (a: Record<string, any>) => api.changeServerSettings(a) : undefined} />{/key}
             {:else}
-                {#key 'user'}<SettingsTree label="User settings" data={userSettings.tree} save={hasPermission('edit_user_settings') ? async (a: Record<string, any>) => { await api.changeUserSettings(a); await userSettings.load().catch(() => {}); await noteSettingsSaved(); } : undefined} />{/key}
+                {#key 'user'}<SettingsTree searchEnd={ui.mobile ? tabsInfo : undefined} belowSearch={ui.mobile ? hideToggle : undefined} label="User settings" data={userSettings.tree} hide={hideClassicOnly ? UNUSED_SWARM_SETTINGS : undefined} save={hasPermission('edit_user_settings') ? async (a: Record<string, any>) => { await api.changeUserSettings(a); await userSettings.load().catch(() => {}); await noteSettingsSaved(); } : undefined} />{/key}
             {/if}
         </div>
     {:else}
-    <SettingsSearch scope={search} label="Search AhaSwarm settings" />
+    {#if ui.mobile}
+        <div class="search-row">
+            <SettingsSearch scope={search} label="Search AhaSwarm settings" />
+            {@render tabsInfo()}
+        </div>
+    {:else}
+        <SettingsSearch scope={search} label="Search AhaSwarm settings" />
+    {/if}
     {#if search.active && !search.count}<EmptyState icon={LSearchX} title="No matching settings" message="Nothing in AhaSwarm settings matches “{search.query.trim()}”." />{/if}
     <Grid cols={3} min="340px" balance label="AhaSwarm settings">
     <SearchGroup title="Interface">{#snippet children(searching)}
     <ParamGroup title="Interface" icon={LSettings} open={true}>
         <div class="form">
-            <SearchItem text="Ctrl+Enter in the prompt generates keyboard shortcut"><Toggle label="Ctrl+Enter in the prompt generates" bind:checked={ui.settings.ctrlEnterGenerates} onchange={save} /></SearchItem>
             <SearchItem text={THEME_SEARCH}><div class="w"><Dropdown label="Theme" options={THEME_OPTIONS} bind:value={ui.settings.theme} onchange={save} /></div></SearchItem>
             <SearchItem text="Accent colour color primary highlight swatch custom"><Field label="Accent colour"><ColorSwatches label="Accent colour" options={accentOptions} recent={ui.settings.lastCustomAccent} value={ui.settings.accents[ui.settings.theme] ?? ''} onchange={setAccentChoice} /></Field></SearchItem>
             <SearchItem text="High contrast borders accessibility theme auto system forced colors"><Field label="High contrast"><SegmentedControl label="High contrast" value={ui.settings.contrast} onchange={(v: string) => { ui.settings.contrast = v as ContrastMode; save(); }} options={CONTRAST_OPTIONS} /></Field></SearchItem>
-            <SearchItem text="Hide Classic UI button navbar top bar link"><Toggle label="Hide the Classic UI button" bind:checked={ui.settings.hideClassicButton} onchange={save} /></SearchItem>
+            <SearchItem text="Reduce motion animations transitions accessibility auto system"><Field label="Reduce motion"><SegmentedControl label="Reduce motion" value={ui.settings.motion} onchange={(v: string) => { ui.settings.motion = v as MotionMode; save(); }} options={CONTRAST_OPTIONS} /></Field></SearchItem>
+            <SearchItem text="Hide Classic UI button navbar top bar link"><span class="depth-toggle"><Toggle label="Hide the Classic UI button" bind:checked={ui.settings.hideClassicButton} onchange={save} /><InfoButton label="Hide the Classic UI button" text="Hides the Classic UI button in the AhaSwarm navbar. It doesn't hide the “AhaSwarm ↗” button in SwarmUI's original frontend." /></span></SearchItem>
             <SearchItem text="Hide title in the navbar brand name AhaSwarm top bar"><Toggle label="Hide the title in the navbar" bind:checked={ui.settings.hideTitle} onchange={save} /></SearchItem>
             <SearchItem text="Hide folder depth History Models browser levels"><span class="depth-toggle"><Toggle label="Hide folder depth" bind:checked={ui.settings.hideFolderDepth} onchange={save} /><InfoButton label="Hide folder depth" text="How many folder levels deep the browser lists items from the selected folder. When this is on, the depth control is hidden and the maximum depth is used." /></span></SearchItem>
-            <SearchItem text="Keep tab from being suspended freeze discard background generation Memory Saver"><span class="depth-toggle"><Toggle label="Keep this tab from being suspended" bind:checked={ui.settings.keepTabAwake} onchange={save} /><InfoButton label="Keep this tab from being suspended" text="Helps Chrome keep this tab running in the background so generations can keep updating. May use more battery, and Safari on iOS can still suspend it." /></span></SearchItem>
             <SearchItem text="Image actions buttons menu toggle show hide {IMAGE_ACTIONS.map(a => a.label).join(' ')}"><div class="w act-menu"><Field label="Image actions"><Menu items={imageActionItems} label="Image actions" stayOpen>{#snippet trigger(p)}<button {...p} type="button" class="ctl w-full min-w-0 justify-between"><span class="min-w-0 truncate">{#each imageActionSummary as part}<span class:text-ink-3={part.dim}>{part.text}</span>{/each}</span><Icon icon={LChevronDown} class="text-ink-3" /></button>{/snippet}</Menu></Field></div></SearchItem>
             <SearchItem text="Browser card and thumbnail images fit fill contain cover"><div class="w"><Dropdown label="Browser card and thumbnail images" options={[{ value: 'contain', label: 'Fit (contain)' }, { value: 'cover', label: 'Fill (cover)' }]} bind:value={ui.settings.browserFit} onchange={save} /></div></SearchItem>
             <SearchItem text="Current image fit fill contain cover"><div class="w"><Dropdown label="Current image fit" options={[{ value: 'contain', label: 'Fit (contain)' }, { value: 'cover', label: 'Fill (cover)' }]} bind:value={ui.settings.imageFit} onchange={save} /></div></SearchItem>
             <SearchItem text="Current image buttons actions position overlay above metadata"><div class="w"><Dropdown label="Current image buttons" options={[{ value: 'overlay', label: 'On the image' }, { value: 'above-metadata', label: 'Above the metadata' }]} bind:value={ui.settings.imageActions} onchange={save} /></div></SearchItem>
             <SearchItem text="Models without a preview image placeholder icon swarm"><div class="w"><Dropdown label="Models without a preview image" options={[{ value: 'icon', label: 'Icon' }, { value: 'swarm', label: 'Swarm image' }]} bind:value={ui.settings.modelPlaceholder} onchange={save} /></div></SearchItem>
+        </div>
+    </ParamGroup>
+    {/snippet}</SearchGroup>
+    <SearchGroup title="Behavior">{#snippet children(searching)}
+    <ParamGroup title="Behavior" icon={LListOrdered} open={true}>
+        <div class="form">
+            <SearchItem text="Ctrl+Enter in the prompt generates keyboard shortcut"><span class="depth-toggle"><Toggle label="Ctrl+Enter in the prompt generates" bind:checked={ui.settings.ctrlEnterGenerates} onchange={save} /><InfoButton label="Ctrl+Enter in the prompt generates" text="Pressing Ctrl+Enter (Cmd+Enter on Mac) in the prompt starts a generation. Shift+Enter adds a new line." /></span></SearchItem>
+            <SearchItem text="Keep tab from being suspended freeze discard background generation Memory Saver"><span class="depth-toggle"><Toggle label="Keep this tab from being suspended" bind:checked={ui.settings.keepTabAwake} onchange={save} /><InfoButton label="Keep this tab from being suspended" text="Helps Chrome keep this tab running in the background so generations can keep updating. May use more battery, and Safari on iOS can still suspend it." /></span></SearchItem>
+            <SearchItem text="Image Editor disables refiner segment both none edit active generate"><div class="w"><Dropdown label="Image Editor disables" options={[{ value: 'none', label: 'None' }, { value: 'refiner', label: 'Refiner (skips Refine / Upscale)' }, { value: 'segment', label: 'Segment (skips prompt segments)' }, { value: 'both', label: 'Both (Refiner + Segment)' }]} bind:value={ui.settings.editorDisable} onchange={save} /></div></SearchItem>
+            <SearchItem text="Queue client side server side generation queue cancel single gen"><div class="w">{#key queueKey}<Dropdown label="Queue" options={[{ value: 'auto', label: 'Automatic (server-side on phones)' }, { value: 'client', label: 'Client-side (managed in browser)' }, { value: 'server', label: 'Server-side (managed by server)' }]} value={ui.settings.queueMode} onchange={setQueueMode} />{/key}</div></SearchItem>
         </div>
     </ParamGroup>
     {/snippet}</SearchGroup>
@@ -196,6 +248,8 @@
     .act-menu :global(span.inline-flex) { width: 100%; }
     .about { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
     .depth-toggle { display: inline-flex; align-items: center; gap: var(--space-1); }
+    .search-row { display: flex; align-items: center; gap: var(--space-1); }
+    .search-row > :global(:first-child) { flex: 1; min-width: 0; }
     .settings-tabs { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
     .settings-tabs > :first-child { flex: 1; min-width: 0; }
     .logo { flex: none; width: 36px; height: 36px; }

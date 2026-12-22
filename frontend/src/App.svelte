@@ -5,7 +5,7 @@
     import ConfirmHost from './components/layout/ConfirmHost.svelte';
     import LoginView from './components/layout/LoginView.svelte';
     import FullView from './components/generate/FullView.svelte';
-    import { ToastContainer, ProgressBar, Button, setTheme, applyContrastMode, setAccent } from './components/ui';
+    import { ToastContainer, ProgressBar, Button, setTheme, applyContrastMode, applyMotionMode, setAccent } from './components/ui';
     import { ui } from './lib/state/ui.svelte';
     import { paramState } from './lib/state/params.svelte';
     import { gen } from './lib/state/gen.svelte';
@@ -14,7 +14,7 @@
     import { userSettings } from './lib/state/usersettings.svelte';
     import { startSettingsSync } from './lib/state/settingsSync';
     import { presetState } from './lib/state/presets.svelte';
-    import { ensureCurrentModel } from './lib/state/models';
+    import { checkIncompatibleEnabled, ensureCurrentModel } from './lib/state/models';
     import type { Component } from 'svelte';
     import type { Page } from './lib/state/ui.svelte';
     import { installNavGuard } from './lib/util/navGestures';
@@ -48,6 +48,7 @@
     }
     $effect(() => { setTheme(ui.settings.theme).then(syncThemeColor); });
     $effect(() => applyContrastMode(ui.settings.contrast));
+    $effect(() => applyMotionMode(ui.settings.motion));
     $effect(() => setAccent(ui.settings.accents[ui.settings.theme] ?? ''));
 
     let bootError = $state<string | null>(null);
@@ -132,20 +133,14 @@
         };
     });
 
-    // persist params (debounced) whenever they change
-    const MEDIA_TYPES = ['image', 'image_list', 'audio', 'audio_list', 'video', 'video_list'];
-    let persistTimer: number | undefined;
+    $effect(() => { checkIncompatibleEnabled(); });
+
+    // value changes call schedulePersist(); this watches toggles
     $effect(() => {
-        for (const p of paramState.params) {
-            if (!MEDIA_TYPES.includes(p.type)) {
-                JSON.stringify(paramState.values[p.id]);
-            }
-        }
-        JSON.stringify(paramState.toggles);
-        JSON.stringify(paramState.groupToggles);
-        JSON.stringify(paramState.groupOpen);
-        clearTimeout(persistTimer);
-        persistTimer = window.setTimeout(() => paramState.persist(), 400);
+        for (const k in paramState.toggles) void paramState.toggles[k];
+        for (const k in paramState.groupToggles) void paramState.groupToggles[k];
+        for (const k in paramState.groupOpen) void paramState.groupOpen[k];
+        paramState.schedulePersist();
     });
     $effect(() => {
         void paramState.values['aspectratio'];
@@ -157,7 +152,7 @@
 
 <div class="app" style="--thumb: {ui.settings.historyThumbSize}px">
     <div class="top" bind:this={topEl}>
-        <TopBar brandOnly={needsLogin} />
+        <TopBar brandOnly={needsLogin} loading={!needsLogin && !bootError && !booted} />
         {#if booted && impersonating}
             <div class="imp ui-dense" role="status"><LVenetian size={14} aria-hidden="true" /><span>You are impersonating user: <b>{getSessionInfo()?.user_id ?? impersonating}</b></span><Button size="sm" onclick={stopImpersonating}>Stop impersonating</Button></div>
         {/if}
@@ -203,7 +198,7 @@
     </main>
 </div>
 <ConfirmHost />
-<ToastContainer anchor={'[data-toast-anchor], [aria-label="Generate controls"] .ui-group-btns'} />
+<ToastContainer anchor={'[data-toast-anchor], section.bottom[aria-label="Browsers"]'} />
 
 <style>
     .app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100%; height: 100dvh; }

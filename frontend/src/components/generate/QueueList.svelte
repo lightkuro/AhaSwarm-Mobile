@@ -1,17 +1,32 @@
 <script lang="ts">
     import { gen, slotShown, stepLabel, type Job } from '../../lib/state/gen.svelte';
     import { batchSettings } from '../../lib/state/batch.svelte';
+    import { ui } from '../../lib/state/ui.svelte';
     import { cleanModelName } from '../../lib/state/params.svelte';
     import { parseMetadata } from '../../lib/util/metadata';
     import { QueueItem, InfoButton } from '../ui';
     import MetadataView from './MetadataView.svelte';
 
-    let { empty = '' }: { empty?: string } = $props();
+    let { empty = '', onpick }: { empty?: string; onpick?: () => void } = $props();
+
+    // show this generation's live preview in the current image
+    function pick(j: Job) {
+        gen.pickJobPreview(j);
+        ui.closePicker();
+        ui.backTo = null;
+        ui.promptSheet = false;
+        ui.batchOpen = false;
+        ui.paramsOpen = false;
+        ui.bottomOpen = false;
+        ui.go('generate');
+        onpick?.();
+    }
 
     const realSlots = (j: Job) => Object.values(j.slots).filter(s => s.index >= 0);
 
     function jobProgress(j: Job): number | null {
         const slots = realSlots(j);
+        if (gen.isWaiting(j)) return 0;
         if (!slots.length) return null;
         const total = Math.max(j.images, slots.length);
         return slots.reduce((a, s) => a + (s.done ? 1 : slotShown(s)), 0) / total;
@@ -52,6 +67,10 @@
         const stepNow = steps ? Math.min(steps, Math.round(current * steps)) : 0;
         const on = (v: unknown) => v === true || `${v}`.toLowerCase() === 'true';
         const parts = [`${done}/${j.images} images`];
+        if (gen.isWaiting(j)) {
+            parts.push('queued');
+            return parts.join(', ');
+        }
         if (j.detached) {
             parts.push('still running on the server, no live progress');
             return parts.join(', ');
@@ -71,19 +90,24 @@
     <span class="when tabular-nums">{c.time}{#if c.period}{' '}<span class="ap">{c.period}</span>{/if}</span>
 {/snippet}
 
+{#snippet head(j: Job)}
+    <span class="qhead">
+        {@render when(j)}
+        {#if seedValue(j)}<span><span class="text-ink-3 font-normal">Seed</span> {seedValue(j)}</span>{/if}
+        <span class="qtail">
+            {#if modelName(j)}<span class="qmodel"><span class="text-ink-3 font-normal">Model</span> {modelName(j)}</span>{/if}
+            <span class="qprompt">{j.prompt || '(empty prompt)'}</span>
+        </span>
+    </span>
+{/snippet}
+
 {#if running.length || failed.length}
     <div class="queue" role="list" aria-label="Generation queue">
         {#each running as j (j.id)}
             <div role="listitem">
-                <QueueItem title={title(j)} meta={j.prompt || '(empty prompt)'} detail={stats(j)} status="running"
-                    progress={jobProgress(j)} dot={false} oncancel={() => gen.interruptJob(j)}>
-                    {#snippet heading()}
-                        <span class="flex min-w-0 items-baseline gap-3">
-                            {@render when(j)}
-                            {#if seedValue(j)}<span><span class="text-ink-3 font-normal">Seed</span> {seedValue(j)}</span>{/if}
-                            {#if modelName(j)}<span class="min-w-0 truncate"><span class="text-ink-3 font-normal">Model</span> {modelName(j)}</span>{/if}
-                        </span>
-                    {/snippet}
+                <QueueItem title={title(j)} detail={stats(j)} status="running"
+                    progress={jobProgress(j)} dot={false} onclick={j.detached ? undefined : () => pick(j)} oncancel={() => gen.interruptJob(j)} cancelDisabled={!gen.canCancel(j)}>
+                    {#snippet heading()}{@render head(j)}{/snippet}
                     {#snippet actions()}
                         <InfoButton label="this generation" title="" wide compact class="bg-base">
                             <MetadataView metadata={j.metadata ?? null} inline />
@@ -94,14 +118,8 @@
         {/each}
         {#each failed as j (j.id)}
             <div role="listitem">
-                <QueueItem title={title(j)} meta={j.prompt || '(empty prompt)'} detail={`Failed${j.error ? `  ${j.error}` : ''}`} status="error">
-                    {#snippet heading()}
-                        <span class="flex min-w-0 items-baseline gap-3">
-                            {@render when(j)}
-                            {#if seedValue(j)}<span><span class="text-ink-3 font-normal">Seed</span> {seedValue(j)}</span>{/if}
-                            {#if modelName(j)}<span class="min-w-0 truncate"><span class="text-ink-3 font-normal">Model</span> {modelName(j)}</span>{/if}
-                        </span>
-                    {/snippet}
+                <QueueItem title={title(j)} detail={`Failed${j.error ? `  ${j.error}` : ''}`} status="error">
+                    {#snippet heading()}{@render head(j)}{/snippet}
                 </QueueItem>
             </div>
         {/each}
@@ -119,6 +137,20 @@
         .queue :global(.ui-row:has(.ui-row-acts > :nth-child(2))) { min-height: 108px; padding-right: 60px; justify-content: space-between; }
         .queue :global(.ui-row:has(.ui-row-acts > :nth-child(2)) .ui-row-acts) { position: absolute; top: var(--space-2); right: var(--space-2); flex-direction: column; }
         .queue :global(.ui-row-detail) { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+    }
+    /* desktop: time, seed, model on one line, prompt on the next */
+    .qhead { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: baseline; column-gap: var(--space-3); min-width: 0; }
+    .qtail { display: contents; }
+    /* prompt on its own line under time/seed/model, like the old meta line */
+    .qprompt { grid-column: 1 / -1; font-size: var(--text-small, 12px); font-weight: 400; line-height: 17px; color: var(--color-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .qmodel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    @media (max-width: 768px) {
+        /* time and seed share the first line; the model wraps below, and the prompt gets its own last row that scrolls sideways */
+        .qhead { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-3); }
+        .qhead > :not(.qtail) { white-space: nowrap; }
+        .qtail { display: block; flex: 1 0 100%; min-width: 0; }
+        .qmodel { display: block; white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+        .qprompt { display: block; overflow-x: auto; text-overflow: clip; pointer-events: auto; scrollbar-width: none; }
     }
     .hint { margin: 0; padding: var(--space-2) 0; font-size: var(--text-small, 12px); color: var(--color-ink-3); }
 </style>

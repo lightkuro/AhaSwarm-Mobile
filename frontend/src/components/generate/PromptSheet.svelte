@@ -108,7 +108,5 @@
     .foot > :global(*) { flex: 1; }
     @keyframes scrim-in { from { opacity: 0; } }
     @keyframes sheet-in { from { transform: translateY(-12px); opacity: 0; } }
-    @media (prefers-reduced-motion: reduce) {
-        .scrim, .sheet { animation: none; }
-    }
+    :global(:root[data-motion="reduce"]) .scrim, :global(:root[data-motion="reduce"]) .sheet { animation: none; }
 </style>

@@ -1,14 +1,32 @@
 <script lang="ts">
     import LSave from '@lucide/svelte/icons/save';
     import LUndo from '@lucide/svelte/icons/undo-2';
-    import { untrack } from 'svelte';
+    import { untrack, type Snippet } from 'svelte';
     import LSearchX from '@lucide/svelte/icons/search-x';
     import { ui } from '../../lib/state/ui.svelte';
-    import { Button, Dropdown, EmptyState, Grid, NumberInput, InfoButton, ParamGroup, SettingsSearch, Skeleton, TextInput, Toggle, matchesQuery, queryWords } from '../ui';
+    import { paramState } from '../../lib/state/params.svelte';
+    import { Button, Dropdown, EmptyState, Grid, NumberInput, InfoButton, ParamGroup, SettingsSearch, Skeleton, Textarea, TextInput, Toggle, matchesQuery, queryWords } from '../ui';
 
-    let { load, data, save, label }: { load?: () => Promise<Record<string, any>>; data?: Record<string, any> | null; save?: (altered: Record<string, any>) => Promise<any>; label: string } = $props();
+    let { load, data, save, label, hide, searchEnd, belowSearch }: { load?: () => Promise<Record<string, any>>; data?: Record<string, any> | null; save?: (altered: Record<string, any>) => Promise<any>; label: string; hide?: string[]; searchEnd?: Snippet; belowSearch?: Snippet } = $props();
+    // classic-only settings, dropped with their group when nothing is left
+    const prune = (o: Record<string, any>, p: string): Record<string, any> => {
+        if (!hide?.length) return o;
+        const out: Record<string, any> = {};
+        for (const [k, v] of Object.entries(o)) {
+            const key = `${p}${k}`;
+            if (v?.type === 'group') {
+                const inner = prune(v.value, `${key}.`);
+                if (Object.keys(inner).length) out[k] = { ...v, value: inner };
+            }
+            else if (!hide.includes(key)) {
+                out[k] = v;
+            }
+        }
+        return out;
+    };
     let query = $state('');
     let tree = $state<Record<string, any> | null>(null);
+    const shownTree = $derived(tree ? prune(tree, '') : null);
     let err = $state<string | null>(null);
     let known: Record<string, any> = {};
     let altered = $state<Record<string, any>>({});
@@ -19,22 +37,33 @@
     const anyShown = (o: Record<string, any>, p: string): boolean =>
         Object.entries(o).some(([k, v]) => (v?.type === 'group' ? anyShown(v.value, `${p}${k}.`) : leafMatch(v, `${p}${k}`)));
     const total = $derived.by(() => {
-        if (!tree || !searching) return 0;
+        if (!shownTree || !searching) return 0;
         let n = 0;
         const walk = (o: Record<string, any>, p: string) => { for (const [k, v] of Object.entries(o)) { if (v?.type === 'group') walk(v.value, `${p}${k}.`); else if (leafMatch(v, `${p}${k}`)) n++; } };
-        walk(tree, '');
+        walk(shownTree, '');
         return n;
     });
 
     // the top section of each balanced column starts open, once; later toggles and search are left alone
-    let opened = $state<Record<string, boolean>>({});
     let defaulted = false;
-    const leaves = $derived(tree ? Object.fromEntries(Object.entries(tree).filter(([, x]) => x?.type !== 'group')) : {});
-    const shownKeys = $derived(tree ? [...(anyShown(leaves, '') ? [''] : []), ...Object.entries(tree).filter(([k, x]) => x?.type === 'group' && anyShown(x.value, `${k}.`)).map(([k]) => k)] : []);
+    // remember each section's open state for the browser session, per settings page
+    const openKey = () => `ahaswarm.settings.open.${label}`;
+    function readOpen(): Record<string, boolean> {
+        try { return JSON.parse(sessionStorage.getItem(openKey()) ?? '{}') ?? {}; } catch { return {}; }
+    }
+    let stored = readOpen();
+    let opened = $state<Record<string, boolean>>({ ...stored });
+    function rememberOpen(key: string, o: boolean) {
+        opened = { ...opened, [key]: o };
+        stored = { ...stored, [key]: o };
+        try { sessionStorage.setItem(openKey(), JSON.stringify(stored)); } catch { }
+    }
+    const leaves = $derived(shownTree ? Object.fromEntries(Object.entries(shownTree).filter(([, x]) => x?.type !== 'group')) : {});
+    const shownKeys = $derived(tree ? [...(anyShown(leaves, '') ? [''] : []), ...Object.entries(shownTree ?? {}).filter(([k, x]) => x?.type === 'group' && anyShown(x.value, `${k}.`)).map(([k]) => k)] : []);
     function onplan(first: number[]) {
         if (defaulted || searching) return;
         defaulted = true;
-        opened = Object.fromEntries(first.map(i => [shownKeys[i], true]));
+        opened = { ...Object.fromEntries(first.map(i => [shownKeys[i], true])), ...stored };
     }
 
     function applyTree(t: Record<string, any>, soft: boolean) {
@@ -78,6 +107,10 @@
 
     const human = (n: string) => n.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z]{2,})/g, '$1 $2');
     const plain = (d: string) => `${d ?? ''}`.replace(/<[^>]+>/g, '').trim();
+    // long or multiline text settings get the auto-growing textarea used by big text params
+    const BIG_TEXT = /message|notice|template|prompt|list|note|css|html|json|webhook.?data|builder|welcome|format$/i;
+    const bigText = (s: any, key: string) => s.view_type === 'big' || s.view_type === 'prompt' || s.type === 'list'
+        || BIG_TEXT.test(key.split('.').pop() ?? '') || `${s.value ?? ''}`.includes('\n');
     const cur = (key: string) => (key in altered ? altered[key] : known[key]);
     function edit(key: string, v: any) {
         if (!save) return;
@@ -99,13 +132,13 @@
         {@const key = `${p}${k}`}
         {#if s?.type === 'group' ? anyShown(s.value, `${key}.`) : leafMatch(s, key)}
         {#if s?.type === 'group'}
-            <ParamGroup title={human(s.name)} open={searching || !!opened[key]}>{@render rows(s.value, `${key}.`)}</ParamGroup>
+            <ParamGroup title={human(s.name)} open={searching || !!opened[key]} ontoggle={(o: boolean) => rememberOpen(key, o)}>{@render rows(s.value, `${key}.`)}</ParamGroup>
         {:else}
             {@const v = cur(key)}
             <div class="row" class:edited={key in altered} data-setting={key}>
                 <div class="label">
                     <span class="name">{human(s.name)}</span>
-                    <InfoButton label={human(s.name)} text={plain(s.description)} copyId={key} onreset={save && 'default_value' in s ? () => edit(key, s.default_value) : undefined} resetDisabled={`${cur(key)}` === `${s.default_value}`} />
+                    <InfoButton label={human(s.name)} text={s.description} copyId={key} onreset={save && 'default_value' in s ? () => edit(key, s.default_value) : undefined} resetDisabled={`${cur(key)}` === `${s.default_value}`} />
                 </div>
                 <div class="ctrl">
                     {#if s.type === 'boolean'}
@@ -113,7 +146,12 @@
                     {:else if s.type === 'integer' || s.type === 'decimal'}
                         <NumberInput ariaLabel={human(s.name)} value={Number(v)} step={s.type === 'integer' ? 1 : 0.01} disabled={!save} onchange={(n: number) => edit(key, n)} />
                     {:else if s.type === 'dropdown' && s.values}
-                        <Dropdown ariaLabel={human(s.name)} options={s.values.map((x: string, i: number) => ({ value: x, label: s.value_names?.[i] || x || 'Disabled' }))} value={`${v}`} disabled={!save} onchange={(x: string) => edit(key, x)} />
+                        {@const vae = /^vaes\.default.*vae$/i.test(key)}
+                        {@const vals = vae ? ['None', ...(paramState.models['VAE'] ?? []).map(m => m[0]).filter(n => n !== 'None')] : s.values}
+                        <Dropdown ariaLabel={human(s.name)} options={vals.map((x: string, i: number) => ({ value: x, label: vae ? x : s.value_names?.[i] || x || 'Disabled' }))} value={vae && `${v}` === 'None' ? undefined : `${v}`} disabled={!save} onchange={(x: string) => edit(key, x)} />
+                    {:else if !s.is_secret && bigText(s, key)}
+                        <Textarea aria-label={human(s.name)} rows={1} value={Array.isArray(v) ? v.join(', ') : `${v ?? ''}`} disabled={!save}
+                            oninput={(x: string) => edit(key, Array.isArray(known[key]) ? x.split(',').map(t => t.trim()).filter(Boolean) : x)} />
                     {:else}
                         <TextInput aria-label={human(s.name)} type={s.is_secret ? 'password' : 'text'} value={Array.isArray(v) ? v.join(', ') : `${v ?? ''}`} disabled={!save}
                             oninput={(x: string) => edit(key, Array.isArray(known[key]) ? x.split(',').map(t => t.trim()).filter(Boolean) : x)} />
@@ -129,11 +167,19 @@
     {#if err}<EmptyState title="Couldn't load {label.toLowerCase()}" message={err} />
     {:else if !tree}<Skeleton lines={6} label="Loading {label}" />
     {:else}
-        <SettingsSearch bind:value={query} count={total} label="Search {label.toLowerCase()}" />
+        {#if searchEnd}
+            <div class="search-row">
+                <SettingsSearch bind:value={query} count={total} label="Search {label.toLowerCase()}" />
+                {@render searchEnd()}
+            </div>
+        {:else}
+            <SettingsSearch bind:value={query} count={total} label="Search {label.toLowerCase()}" />
+        {/if}
+        {@render belowSearch?.()}
         {#if searching && !total}<EmptyState icon={LSearchX} title="No matching settings" message="Nothing in {label.toLowerCase()} matches “{query.trim()}”." />{/if}
         <Grid cols={3} min="340px" balance {onplan} {label}>
-        {#if anyShown(leaves, '')}<ParamGroup title="General" open={searching || !!opened['']}>{@render rows(leaves, '')}</ParamGroup>{/if}
-        {@render rows(Object.fromEntries(Object.entries(tree).filter(([, x]) => x?.type === 'group')), '')}
+        {#if anyShown(leaves, '')}<ParamGroup title="General" open={searching || !!opened['']} ontoggle={(o: boolean) => rememberOpen('', o)}>{@render rows(leaves, '')}</ParamGroup>{/if}
+        {@render rows(Object.fromEntries(Object.entries(shownTree ?? {}).filter(([, x]) => x?.type === 'group')), '')}
         </Grid>
     {/if}
 </div>
@@ -148,6 +194,8 @@
 
 <style>
     .tree { display: flex; flex-direction: column; gap: var(--space-1); }
+    .search-row { display: flex; align-items: center; gap: var(--space-1); }
+    .search-row > :global(:first-child) { flex: 1; min-width: 0; }
     .tree :global(.ui-group .ui-group) { background: none; padding: 0 0 0 var(--space-2); }
     .row { display: flex; align-items: center; gap: var(--space-2); min-height: 24px; }
     .label { display: flex; align-items: center; gap: 2px; min-width: 0; }

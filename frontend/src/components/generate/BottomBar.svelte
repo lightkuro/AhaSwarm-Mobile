@@ -4,16 +4,16 @@
     import { Tabs } from '../ui';
     import ModelBar from './ModelBar.svelte';
     import GenerateControls from './GenerateControls.svelte';
-    import HistoryPage from '../history/HistoryPage.svelte';
     import ToolsPanel from './ToolsPanel.svelte';
     import { untrack } from 'svelte';
     import { lazy } from '../../lib/util/lazy';
 
+    const loadHistory = lazy(() => import('../history/HistoryPage.svelte'));
     const loadPresets = lazy(() => import('../presets/PresetsPage.svelte'));
     const loadModels = lazy(() => import('../models/ModelsPage.svelte'));
     $effect(() => {
         if (!ui.mobile || ui.page !== 'generate') return;
-        const go = () => { loadPresets(); loadModels(); };
+        const go = () => { loadHistory(); loadPresets(); loadModels(); };
         if (typeof requestIdleCallback === 'function') {
             const id = requestIdleCallback(go, { timeout: 1500 });
             return () => cancelIdleCallback(id);
@@ -91,7 +91,7 @@
         {#each held as tab (tab)}
             <div class="hold" class:on={tab === ui.bottomTab} inert={tab !== ui.bottomTab || !open}>
                 {#if tab === 'history'}
-                    <HistoryPage />
+                    {#await loadHistory() then HistoryPage}<HistoryPage />{/await}
                 {:else if tab === 'presets'}
                     {#await loadPresets() then PresetsPage}<PresetsPage />{/await}
                 {:else if tab === 'tools'}
@@ -116,6 +116,7 @@
     .content { flex: 1; min-height: 0; min-width: 0; overflow: hidden; overscroll-behavior-x: none; position: relative; }
     .hold { height: 100%; min-height: 0; min-width: 0; overflow: hidden; }
     .hold:not(.on) { visibility: hidden; position: absolute; inset: 0; pointer-events: none; content-visibility: hidden; }
+    .bottom:not(.open) .content { content-visibility: hidden; }
     @media (max-width: 768px) {
         .bottom:not(.open) .content { visibility: hidden; pointer-events: none; content-visibility: hidden; }
         .bottom.open .content { background: var(--color-panel); overflow-x: hidden; overscroll-behavior: contain; overscroll-behavior-x: none; touch-action: pan-y; }

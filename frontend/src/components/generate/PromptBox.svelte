@@ -19,7 +19,7 @@
     import { presetState } from '../../lib/state/presets.svelte';
     import { ui } from '../../lib/state/ui.svelte';
     import { shiftWeight, moveCommaElement } from '../../lib/util/promptEdit';
-    import { suggest, parseCompletions, type Suggestion } from '../../lib/util/autocomplete';
+    import PromptComplete from './PromptComplete.svelte';
     import { tick } from 'svelte';
 
     function tokenCounter(key: string) {
@@ -72,7 +72,8 @@
     }
     const posTok = tokenCounter('prompt');
     const negTok = tokenCounter('negativeprompt');
-    import { Chip, IconButton, Menu, ParamGroup, Suggestions, Textarea, type MenuItem } from '../ui';
+    import { Chip, IconButton, Menu, ParamGroup, Textarea, type MenuItem } from '../ui';
+    import { longPress } from '$ahakit';
     import GenerateControls from './GenerateControls.svelte';
     import { lazy } from '../../lib/util/lazy';
     const mq = typeof matchMedia === 'function' ? matchMedia('(max-width: 760px)') : null;
@@ -116,6 +117,24 @@
             any = true;
         }
         return any;
+    }
+    // classic prompt image menu: resolution buttons + remove
+    let mediaMenu: ReturnType<typeof Menu> | undefined = $state();
+    let mediaItems = $state<MenuItem[]>([]);
+    function openMediaMenu(x: { key: string; i: number; m: any }, px: number, py: number) {
+        const img = new Image();
+        img.onload = () => {
+            const w = img.naturalWidth, h = img.naturalHeight;
+            mediaItems = [
+                { label: 'Use Closest Aspect Ratio', title: "Sets the Aspect Ratio parameter to whatever's closest, avoiding 'Custom'", onselect: () => paramState.useImageResolution('closest', w, h) },
+                { label: 'Use Exact Aspect Ratio', title: 'Sets the Aspect Ratio to Custom, and resolution to a perfectly matched aspect ratio for this image (rounded to x32 pixels)', onselect: () => paramState.useImageResolution('ratio', w, h) },
+                { label: 'Use Resolution', title: "Sets the Aspect Ratio to Custom, and resolution to exactly this image's resolution, with rounding to x32 pixels to avoid errors", onselect: () => paramState.useImageResolution('rounded', w, h) },
+                { label: 'Use Exact Aspect Resolution', title: "Sets the Aspect Ratio to Custom, and resolution to exactly this image's resolution, without any rounding", onselect: () => paramState.useImageResolution('exact', w, h) },
+                { label: 'Remove', onselect: () => removeMedia(x.key, x.i) },
+            ];
+            mediaMenu?.openAt(px, py);
+        };
+        img.src = x.m.data;
     }
     function removeMedia(key: string, i: number) {
         const list = [...(paramState.values[key] ?? [])];
@@ -186,50 +205,6 @@
         await writeField(key, el, edit.text, edit.selStart, edit.selEnd);
     }
 
-    const completions = $derived(parseCompletions(presetState.userData?.autocompletions));
-    const clean = (n: string) => n.replace(/\.(safetensors|sft|pt|ckpt|bin|gguf)$/i, '');
-    let sugg = $state<Suggestion[]>([]);
-    let suggFor = $state<string | null>(null);
-    let suggIdx = $state(0);
-    function refreshSuggestions(key: string) {
-        const el = boxEl(key);
-        if (!el || document.activeElement !== el) {
-            sugg = [];
-            return;
-        }
-        const before = el.value.substring(0, el.selectionStart ?? el.value.length);
-        sugg = suggest(before, {
-            wildcards: paramState.wildcards ?? [],
-            presets: presetState.all.map(p => p.title),
-            loras: (paramState.models['LoRA'] ?? []).map(m => clean(Array.isArray(m) ? m[0] : `${m}`)),
-            embeds: (paramState.models['Embedding'] ?? []).map(m => clean(Array.isArray(m) ? m[0] : `${m}`)),
-            yolo: paramState.byId['yolomodelinternal']?.values ?? [],
-            entries: completions,
-            matchMode: `${userSettings.get('autocomplete.matchmode', 'Bucketed')}`,
-            sortMode: `${userSettings.get('autocomplete.sortmode', 'Active')}`,
-        });
-        suggFor = key;
-        const first = sugg.findIndex(x => x.apply !== undefined);
-        suggIdx = first === -1 ? 0 : first;
-    }
-    async function applySuggestion(key: string, sg: Suggestion) {
-        const el = boxEl(key);
-        if (!el || sg.apply === undefined) {
-            return;
-        }
-        const cursor = el.selectionStart ?? el.value.length;
-        const start = Math.max(0, Math.min(sg.index, el.value.length));
-        const end = Math.max(start, cursor);
-        const next = el.value.slice(0, start) + sg.apply + el.value.slice(end);
-        const at = start + sg.apply.length;
-        await writeField(key, el, next, at, at);
-        refreshSuggestions(key);
-    }
-    const suggItems = $derived(sugg.map((sg, i) => ({ id: i, label: sg.apply === undefined ? (sg.desc ?? '') : sg.label, detail: sg.apply === undefined ? undefined : sg.desc, disabled: sg.apply === undefined, tag: sg.tag, sg })));
-    let suggOpen = $state(false);
-    $effect(() => { suggOpen = sugg.length > 0; });
-    let posAnchor: HTMLDivElement | undefined = $state();
-    let negAnchor: HTMLDivElement | undefined = $state();
     const touchKeyboard = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     function keydown(key: string, e: KeyboardEvent) {
         const el = e.currentTarget as HTMLTextAreaElement;
@@ -252,7 +227,6 @@
     }
     function oninputFor(key: string, v: string) {
         paramState.set(key, v);
-        tick().then(() => refreshSuggestions(key));
     }
 
     let acceptKind = $state('image/*,audio/*,video/*');
@@ -270,7 +244,6 @@
             return;
         }
         await writeField('prompt', el, next, next.length, next.length);
-        refreshSuggestions('prompt');
     }
     let segmentOpen = $state(false);
     let regionOpen = $state(false);
@@ -306,15 +279,6 @@
     const loras = $derived(paramState.byId['loras'] ? paramState.loras : []);
 </script>
 
-{#snippet suggestBox(key: string)}
-    <Suggestions anchor={key === 'prompt' ? posAnchor : negAnchor} items={suggItems} bind:open={suggOpen} bind:active={suggIdx}
-        id="{key === 'prompt' ? 'prompt' : 'neg'}-suggest" label="Suggestions" matchWidth={false} onpick={(it) => applySuggestion(key, it.sg)} onclose={() => (sugg = [])}>
-        {#snippet item(it, on)}
-            <span class="min-w-0 flex-1 truncate {it.disabled ? 'text-ink-3' : ''}" style:color={it.tag && !it.disabled ? `color-mix(in srgb, var(--color-ink) 80%, var(--tag-type-${it.tag}, var(--color-ink)))` : undefined}>{it.label}</span>
-            {#if it.detail}<span class="ml-2 max-w-[50%] shrink-0 truncate text-small {on ? 'text-ink-2' : 'text-ink-3'}">{it.detail}</span>{/if}
-        {/snippet}
-    </Suggestions>
-{/snippet}
 
 {#snippet tokens(t: { text: string; count: number })}
     {#if t.text}<span class="tokens text-small tabular-nums text-ink-3" style:color={t.count > 75 ? 'var(--color-warning)' : undefined} title="Token count ({t.count > 75 ? 'past the 75-token chunk boundary' : '75 per chunk'})">{t.text}</span>{/if}
@@ -340,20 +304,20 @@
             <div class="chips">
                 {#if media.length}<div class="chipset" role="group" aria-label="Prompt media">{#each media as x (x.key + x.i)}{@const name = x.m.filename ?? 'pasted media'}
                     {#snippet thumb()}<img src={x.m.data} alt="" class="pm-thumb" />{/snippet}
-                    <Chip size="lg" media={x.key === 'promptimages' ? thumb : undefined} maxChars={24} label={name} title={name} removeLabel="Remove {name}" onclick={() => (ui.fullView = { src: x.m.data, metadata: null })} onremove={() => removeMedia(x.key, x.i)} />{/each}</div>{/if}
+                    <!-- svelte-ignore a11y_no_static_element_interactions --><span class="pm-wrap" oncontextmenu={(e: MouseEvent) => { if (x.key === 'promptimages') { e.preventDefault(); openMediaMenu(x, e.clientX, e.clientY); } }} use:longPress={{ onlong: (px: number, py: number) => { if (x.key === 'promptimages') { openMediaMenu(x, px, py); } } }}><Chip size="lg" media={x.key === 'promptimages' ? thumb : undefined} maxChars={24} label={name} title={name} removeLabel="Remove {name}" onclick={() => (ui.fullView = { src: x.m.data, metadata: null })} onremove={() => removeMedia(x.key, x.i)} /></span>{/each}</div>{/if}
+                <Menu bind:this={mediaMenu} items={mediaItems} label="Prompt image actions" />
             </div>
         {/if}
         <input bind:this={fileInput} type="file" accept={acceptKind} multiple hidden onchange={(e) => { addFiles([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ''; }} />
-        <div class="anchor" bind:this={posAnchor}>
+        <div class="anchor">
             <Textarea id="prompt-pos" aria-label="Prompt" rows={2} autosize grow maxRows={6} class="pr-14"
                 placeholder="Type your prompt here… (Ctrl/⌘+Enter generates; drag/paste an image for Image Prompting)"
-                value={`${paramState.values['prompt'] ?? ''}`} oninput={(v: string) => oninputFor('prompt', v)} onkeydown={(e: KeyboardEvent) => keydown('prompt', e)}
-                onclick={() => refreshSuggestions('prompt')} />
+                value={`${paramState.values['prompt'] ?? ''}`} oninput={(v: string) => oninputFor('prompt', v)} onkeydown={(e: KeyboardEvent) => keydown('prompt', e)} />
             {@render tokens(posTok)}
-            {#if suggFor === 'prompt'}{@render suggestBox('prompt')}{/if}
+            <PromptComplete />
         </div>
         {#if hasNeg}
-                <div class="anchor" bind:this={negAnchor}>
+                <div class="anchor">
                     <button type="button" class="negtoggle" aria-expanded={promptDock.negOpen} onclick={() => promptDock.setNegOpen(!promptDock.negOpen)}>
                         <ChevronDown size={13} class="chev shrink-0 {promptDock.negOpen ? '' : '-rotate-90'}" aria-hidden="true" />
                         <span>Negative prompt</span>
@@ -361,10 +325,9 @@
                     {#if promptDock.negOpen}
                         <Textarea id="prompt-neg" aria-label="Negative prompt" rows={1} autosize grow maxRows={6} class="pr-14"
                             placeholder="Optionally, type a negative prompt here…"
-                            value={`${paramState.values['negativeprompt'] ?? ''}`} oninput={(v: string) => oninputFor('negativeprompt', v)} onkeydown={(e: KeyboardEvent) => keydown('negativeprompt', e)}
-                            onclick={() => refreshSuggestions('negativeprompt')} />
+                            value={`${paramState.values['negativeprompt'] ?? ''}`} oninput={(v: string) => oninputFor('negativeprompt', v)} onkeydown={(e: KeyboardEvent) => keydown('negativeprompt', e)} />
                         {@render tokens(negTok)}
-                        {#if suggFor === 'negativeprompt'}{@render suggestBox('negativeprompt')}{/if}
+                        <PromptComplete />
                     {/if}
                 </div>
         {/if}
@@ -379,6 +342,7 @@
         position: sticky; bottom: 0; z-index: 5;
         margin: auto calc(-1 * var(--param-scroll-x, var(--param-gutter))) 0; padding: 0 var(--param-scroll-x, var(--param-gutter)) var(--param-gutter);
         background: var(--param-panel-bg); box-shadow: var(--shadow-panel);
+        max-width: none; width: calc(100% + 2 * var(--param-scroll-x, var(--param-gutter)));
     }
     .fields { position: relative; display: flex; flex-direction: column; gap: var(--param-row-gap); }
     .drop { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; gap: var(--space-1);
@@ -397,6 +361,7 @@
     .tokens { position: absolute; right: 10px; bottom: 6px; line-height: 19px; pointer-events: none; }
     .chips { display: flex; flex-direction: column; gap: var(--space-1); }
     .chipset { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+    .pm-wrap { display: contents; }
     .pm-thumb { align-self: stretch; height: 100%; aspect-ratio: 1; object-fit: cover; }
     .toolbar { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-1); }
 </style>
