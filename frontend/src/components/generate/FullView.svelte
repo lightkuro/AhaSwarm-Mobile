@@ -255,7 +255,8 @@
     .nav { position: absolute; top: 50%; margin-top: -16px; }
     .prev { left: var(--space-3); }
     .next { right: var(--space-3); }
-    @media (max-width: 768px) { .btn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; } .backdrop { background: #000; } }
+    :global(:where(:root[data-mobile])) .btn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+    :global(:where(:root[data-mobile])) .backdrop { background: #000; }
     @media (pointer: coarse) { .btn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; } .stage { padding: 0; } }
     /* after the size rules above: a slim tab on the screen edge, with a wider touch area than it shows */
     .nav.slim { width: 22px; min-width: 22px; height: 64px; min-height: 64px; margin-top: -32px; aspect-ratio: auto; padding: 0; background: var(--color-float-btn); color: var(--color-ink-2); box-shadow: var(--shadow-float); opacity: 0.8; transition: opacity 400ms ease; }

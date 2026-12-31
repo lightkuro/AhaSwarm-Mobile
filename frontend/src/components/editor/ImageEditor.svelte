@@ -1,5 +1,6 @@
 <script lang="ts">
     import LBrush from '@lucide/svelte/icons/paintbrush';
+    import LSend from '@lucide/svelte/icons/send';
     import LChevronDown from '@lucide/svelte/icons/chevron-down';
     import LEllipsisVertical from '@lucide/svelte/icons/ellipsis-vertical';
     import LClipboardCopy from '@lucide/svelte/icons/clipboard-copy';
@@ -32,7 +33,7 @@
     import type { Editor, ToolId } from '../../lib/editor/editor.svelte';
     import { editorState } from '../../lib/state/editor.svelte';
     import { ui } from '../../lib/state/ui.svelte';
-    import { BottomSheet, Button, Icon, IconButton, Menu, Popover, Toolbar, type LucideIcon, type MenuItem } from '../ui';
+    import { BottomSheet, Button, Icon, IconButton, InfoButton, Menu, Popover, Toolbar, type LucideIcon, type MenuItem } from '../ui';
     import { textBounds } from '../../lib/editor/text';
     import EditorColor from './EditorColor.svelte';
     import EditorLayers from './EditorLayers.svelte';
@@ -42,16 +43,7 @@
     let { editor }: { editor: Editor } = $props();
 
     // phones get the whole screen (same breakpoint as GeneratePage)
-    const mq = typeof matchMedia === 'function' ? matchMedia('(max-width: 760px)') : null;
-    let narrow = $state(mq?.matches ?? false);
-    $effect(() => {
-        if (!mq) {
-            return;
-        }
-        const on = (e: MediaQueryListEvent) => (narrow = e.matches);
-        mq.addEventListener('change', on);
-        return () => mq.removeEventListener('change', on);
-    });
+    const narrow = $derived(ui.mobile);
 
     const TOOLS: { id: ToolId; icon: LucideIcon; label: string; key: string }[] = [
         { id: 'brush', icon: LBrush, label: 'Brush', key: 'B' },
@@ -93,7 +85,7 @@
     });
 
     $effect(() => {
-        if (narrow && editor.xform) {
+        if ((narrow || ui.tablet) && editor.xform) {
             optsOpen = true;
         }
     });
@@ -253,9 +245,11 @@
         { label: 'Copy Merged', shortcut: 'Ctrl+Shift+C', disabled: !!editor.xform, onselect: () => editor.copy(true) },
         { label: 'Paste', icon: LClipboardPaste, shortcut: 'Ctrl+V', disabled: !!editor.xform, onselect: pasteFromMenu },
         { separator: true },
-        { label: 'Select All', shortcut: 'Ctrl+A', onselect: () => editor.selectAll() },
-        { label: 'Deselect', shortcut: 'Ctrl+D', disabled: !editor.hasSelection, onselect: () => editor.deselect() },
-        { label: 'Invert Selection', shortcut: 'Ctrl+Shift+I', disabled: !editor.hasSelection, onselect: () => editor.invertSelection() },
+        { label: 'Selection', icon: LScan, items: [
+            { label: 'Select All', shortcut: 'Ctrl+A', onselect: () => editor.selectAll() },
+            { label: 'Deselect', shortcut: 'Ctrl+D', disabled: !editor.hasSelection, onselect: () => editor.deselect() },
+            { label: 'Invert Selection', shortcut: 'Ctrl+Shift+I', disabled: !editor.hasSelection, onselect: () => editor.invertSelection() },
+        ] },
         { label: 'Transform', shortcut: 'Ctrl+T', disabled: !!editor.xform, onselect: () => editor.startTransform() },
     ]);
 
@@ -280,8 +274,10 @@
 
     const exportItems: MenuItem[] = [
         { label: 'Set as Current Image', icon: LImage, onselect: () => editorState.sendToCurrent() },
-        { label: 'Send to Init Image', onselect: () => { void editorState.sendToInit(); } },
-        { label: 'Send to Prompt Image', onselect: () => { void editorState.sendToImagePrompt(); } },
+        { label: 'Send to', icon: LSend, items: [
+            { label: 'Send to Init Image', onselect: () => { void editorState.sendToInit(); } },
+            { label: 'Send to Prompt Image', onselect: () => { void editorState.sendToImagePrompt(); } },
+        ] },
         { separator: true },
         { label: 'Download PNG', icon: LDownload, title: 'Saves the edited image to your device', onselect: () => editorState.download() },
         { label: 'Save To History', icon: LHistory, title: 'Stores the edited image in Image History with the current parameters', onselect: () => saveTo(false) },
@@ -289,6 +285,21 @@
         { separator: true },
         { label: 'Discard Edits', icon: LTrash2, danger: true, title: 'Closes the editor; generations stop using the edit', onselect: () => editorState.discard() },
     ];
+
+    const toolInfo = $derived.by<{ label: string; text: string } | null>(() => {
+        if (editor.xform) return {
+            label: 'Transform',
+            text: editor.xformRev >= 0 && editor.xform.mesh
+                ? 'Drag the points to warp.'
+                : 'Drag handles to resize (Shift keeps proportions), outside the box to rotate.',
+        };
+        if (editor.tool === 'text' && editor.editingText === null) return { label: 'Text', text: 'Click the canvas to add text, or click existing text to edit or drag it. The outline uses the secondary colour.' };
+        if (editor.tool === 'lassofill') return { label: 'Lasso fill', text: 'Draw a shape to fill it with the primary colour.' };
+        if (editor.tool === 'move') return { label: 'Move', text: `${editor.hasSelection ? 'Drag to move the selected pixels.' : 'Drag to move the layer.'} Shift locks the direction.` };
+        if (editor.tool === 'eyedropper') return { label: 'Eyedropper', text: 'Click to pick a colour. Alt + click works with any tool.' };
+        if (editor.tool === 'hand') return { label: 'Pan', text: 'Drag to pan. Space + drag, middle mouse or two fingers work with any tool.' };
+        return null;
+    });
 
 </script>
 
@@ -303,8 +314,8 @@
 <!-- the modal focuses [autofocus] first: the editor itself, not its first toolbar button -->
 <!-- svelte-ignore a11y_autofocus -->
 <section class="ed" class:narrow aria-label="Image editor" bind:this={rootEl} tabindex="-1" autofocus>
-    <header class="bar" class:narrow>
-        <Toolbar label="Editor" wrap={!narrow}>
+    <header class="bar" class:narrow class:tablet={ui.tablet && !narrow}>
+        <Toolbar label="Editor" wrap={!narrow && !ui.tablet}>
             <IconButton icon={LUndo2} label="Undo (Ctrl+Z)" disabled={!editor.canUndo} onclick={() => editor.undo()} />
             <IconButton icon={LRedo2} label="Redo (Ctrl+Shift+Z)" disabled={!editor.canRedo} onclick={() => editor.redo()} />
             {#if narrow}
@@ -321,10 +332,11 @@
                 </Menu>
             {/if}
         </Toolbar>
+        {#if toolInfo}<InfoButton label={toolInfo.label} text={toolInfo.text} />{/if}
         {#if narrow}
             <Popover bind:open={optsOpen} title="Tool options" label="Tool options">
                 {#snippet trigger(p)}<IconButton {...p} icon={LSlidersHorizontal} label="Tool options" pressed={optsOpen} />{/snippet}
-                <div class="pop-opts"><EditorToolOptions {editor} /></div>
+                <div class="pop-opts"><EditorToolOptions {editor} popover={true} /></div>
             </Popover>
             <button type="button" class="swatch" style="background:{editor.color}" aria-label="Colour" title="Colour" onclick={() => (colorOpen = true)}></button>
             <IconButton icon={LLayers} label="Layers" onclick={() => (layersOpen = true)} />
@@ -332,7 +344,15 @@
             <IconButton icon={LScan} label="Fit view (Ctrl+0)" onclick={() => editor.fit()} />
             <IconButton icon={LX} label="Close (your edit stays active)" onclick={() => editorState.hide()} />
         {:else}
-            <div class="opts"><EditorToolOptions {editor} /></div>
+            {#if ui.tablet}
+                <Popover bind:open={optsOpen} title="Tool options" label="Tool options">
+                    {#snippet trigger(p)}<Button {...p} icon={LSlidersHorizontal} aria-pressed={optsOpen}>Options</Button>{/snippet}
+                    <div class="pop-opts"><EditorToolOptions {editor} popover={true} /></div>
+                </Popover>
+                <span class="grow"></span>
+            {:else}
+                <div class="opts"><EditorToolOptions {editor} /></div>
+            {/if}
             <Toolbar label="Zoom">
                 <IconButton icon={LZoomOut} label="Zoom out (-)" onclick={() => editor.zoomBy(0.8)} />
                 <button type="button" class="zoom" title="Zoom level: click to fit the view (Ctrl+0)" onclick={() => editor.fit()}>{Math.round(editor.zoom * 100)}%</button>
@@ -380,6 +400,7 @@
         --editor-check-a: #cfcfcf; --editor-check-b: #f2f2f2; }
     .bar { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2); background: var(--color-raised); flex-wrap: wrap; }
     .bar.narrow { flex-wrap: nowrap; gap: var(--space-1); padding: var(--space-1); }
+    .bar.tablet { flex-wrap: nowrap; gap: var(--space-2); }
     .opts { flex: 1; min-width: 0; }
     .grow { flex: 1; }
     .zoom { all: unset; min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; font-size: var(--text-small); color: var(--color-ink-2); cursor: pointer; border-radius: var(--radius-sm); padding: 2px 4px; }

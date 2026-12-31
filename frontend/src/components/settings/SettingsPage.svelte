@@ -6,7 +6,7 @@
     import { presetState } from '../../lib/state/presets.svelte';
     import { getSessionInfo, swarmRoot } from '../../lib/api/client';
     import { prehashPassword } from '../../lib/util/password';
-    import { Button, ColorSwatches, FormRow, Grid, Icon, Modal, Menu, SegmentedControl, Dropdown, EmptyState, Field, InfoButton, KeyValueList, ParamGroup, SearchGroup, SearchItem, SearchScope, SettingsSearch, Tabs, TextInput, Toggle, provideSearch, THEMES, setTheme, themeAccentOptions, themeLabel, type ContrastMode, type MotionMode } from '../ui';
+    import { Button, ColorSwatches, FormRow, Grid, Icon, Modal, Menu, SegmentedControl, Dropdown, EmptyState, Field, InfoButton, KeyValueList, ParamGroup, SearchGroup, SearchItem, SearchScope, Slider, SettingsSearch, Tabs, TextInput, Toggle, provideSearch, THEMES, setTheme, themeAccentOptions, themeLabel, type ContrastMode, type MotionMode } from '../ui';
     import LSearchX from '@lucide/svelte/icons/search-x';
     import { api, hasPermission } from '../../lib/api/swarm';
     import { userSettings } from '../../lib/state/usersettings.svelte';
@@ -14,7 +14,7 @@
     import SettingsTree from './SettingsTree.svelte';
     import AboutVersions from './AboutVersions.svelte';
 
-    import LCloud from '@lucide/svelte/icons/server';
+    import LUserCog from '@lucide/svelte/icons/user-cog';
     import LRotate from '@lucide/svelte/icons/rotate-ccw';
     import LRefresh from '@lucide/svelte/icons/refresh-cw';
     import LSettings from '@lucide/svelte/icons/settings-2';
@@ -41,11 +41,16 @@
     // on the fly only, not saved
     let hideClassicOnly = $state(true);
     // classic ui-only user settings ahaswarm never reads
-    const UNUSED_SWARM_SETTINGS = ['theme', 'hintformat', 'hoverdelayseconds', 'language', 'maxpromptlines', 'centerimagealwaysgrow', 'autoswapimagesincludesfullview', 'buttonsundermainimages', 'imagemetadataformat', 'imagehistoryserverfilter', 'ui.presetlistdetailsfields', 'ui.copytriggerphrasewithtrailingcomma', 'ui.hideerrormessages', 'ui.imageshiftingcycles', 'ui.defaulthidemetadatainfullview', 'ui.interpretedpromptontop', 'audio.videoaudiobehavior'];
+    const UNUSED_SWARM_SETTINGS = ['theme', 'hintformat', 'hoverdelayseconds', 'language', 'maxpromptlines', 'centerimagealwaysgrow', 'autoswapimagesincludesfullview', 'buttonsundermainimages', 'imagemetadataformat', 'imagehistoryserverfilter', 'ui.presetlistdetailsfields', 'ui.copytriggerphrasewithtrailingcomma', 'ui.hideerrormessages', 'ui.imageshiftingcycles', 'ui.defaulthidemetadatainfullview', 'ui.interpretedpromptontop', 'audio.videoaudiobehavior', 'ui.theme', 'ui.parameters.hintformat', 'ui.parameters.hoverdelayseconds', 'ui.language', 'ui.parameters.maxpromptlines', 'ui.outputview.centerimagealwaysgrow', 'ui.outputview.autoswapimagesincludesfullview', 'ui.outputview.buttonsundermainimages', 'ui.outputview.imagemetadataformat', 'ui.history.serverfilter', 'ui.outputview.defaulthidemetadatainfullview', 'ui.outputview.interpretedpromptontop'];
     // classic-only server settings ahaswarm never shows (login/register pages, classic tab title)
     // the default user section repeats the user settings, so hide the same classic-only ones there
     const UNUSED_SERVER_SETTINGS = ['userauthorization.instancetitle', 'userauthorization.loginnotice', 'userauthorization.registration.registernotice', ...UNUSED_SWARM_SETTINGS.map(k => `defaultuser.${k}`)];
     function save() { ui.saveSettings(); }
+
+    function savePromptResize(v: number) {
+        ui.settings.promptResize = Math.min(16, Math.max(0, Math.round(v)));
+        save();
+    }
 
     let queueKey = $state(0);
 
@@ -165,7 +170,9 @@
     <ParamGroup title="Behavior" icon={LListOrdered} open={true}>
         <div class="form">
             <SearchItem text="Ctrl+Enter in the prompt generates keyboard shortcut"><span class="depth-toggle"><Toggle label="Ctrl+Enter in the prompt generates" bind:checked={ui.settings.ctrlEnterGenerates} onchange={save} /><InfoButton label="Ctrl+Enter in the prompt generates" text="Pressing Ctrl+Enter (Cmd+Enter on Mac) in the prompt starts a generation. Shift+Enter adds a new line." /></span></SearchItem>
+            <SearchItem text="Show prompt token count CLIP tokenizer chunk size negative prompt requests"><span class="depth-toggle"><Toggle label="Show prompt token count" bind:checked={ui.settings.showPromptTokens} onchange={save} /><InfoButton label="Show prompt token count" text="Shows the CLIP token count and chunk size in the Generate prompt boxes. Turning this off stops token count requests." /></span></SearchItem>
             <SearchItem text="Keep tab from being suspended freeze discard background generation Memory Saver"><span class="depth-toggle"><Toggle label="Keep this tab from being suspended" bind:checked={ui.settings.keepTabAwake} onchange={save} /><InfoButton label="Keep this tab from being suspended" text="Helps Chrome keep this tab running in the background so generations can keep updating. May use more battery, and Safari on iOS can still suspend it." /></span></SearchItem>
+            <SearchItem text="Prompt box auto-resize negative prompt height lines fixed off"><div class="w"><Slider label="Prompt box auto-resize" min={0} max={16} step={1} defaultValue={6} bind:value={ui.settings.promptResize} valueText={ui.settings.promptResize === 0 ? 'Off' : undefined} onchange={savePromptResize}>{#snippet trailing()}<InfoButton label="Prompt box auto-resize" text="The prompt and negative prompt grow to fit, up to this many lines. Set to 0 to turn off auto-resize. Recommended: 12 lines at most." />{/snippet}</Slider></div></SearchItem>
             <SearchItem text="Image Editor disables refiner segment both none edit active generate"><div class="w"><Dropdown label="Image Editor disables" options={[{ value: 'none', label: 'None' }, { value: 'refiner', label: 'Refiner (skips Refine / Upscale)' }, { value: 'segment', label: 'Segment (skips prompt segments)' }, { value: 'both', label: 'Both (Refiner + Segment)' }]} bind:value={ui.settings.editorDisable} onchange={save} /></div></SearchItem>
             <SearchItem text="Queue client side server side generation queue cancel single gen"><div class="w">{#key queueKey}<Dropdown label="Queue" options={[{ value: 'auto', label: 'Automatic (server-side on phones)' }, { value: 'client', label: 'Client-side (managed in browser)' }, { value: 'server', label: 'Server-side (managed by server)' }]} value={ui.settings.queueMode} onchange={setQueueMode} />{/key}</div></SearchItem>
         </div>
@@ -173,7 +180,7 @@
     {/snippet}</SearchGroup>
     <SearchGroup title="Parameters">{#snippet children(searching)}
     <ParamGroup title="Parameters" icon={LSliders} open={searching}>
-        <div class="aha-acts ui-dense">
+        <div class="aha-acts">
             <SearchItem text="Reset all parameters defaults"><Button variant="danger" icon={LRotate} onclick={async () => { if (await ui.ask('Reset all parameters?', 'Every parameter goes back to its default value.', { confirmLabel: 'Reset' })) { presetState.resetParams(); } }}>Reset all parameters</Button></SearchItem>
             <SearchItem text="Reload parameter list from server refresh"><Button icon={LRefresh} onclick={async () => { await paramState.load(); }}>Reload parameter list from server</Button></SearchItem>
         </div>
@@ -184,9 +191,9 @@
         <div class="form">
             <SearchItem text="Signed in as user account {session?.user_id ?? ''}"><KeyValueList dense label="Account" items={[{ key: 'Signed in as', value: session?.user_id ?? '?' }]} /></SearchItem>
             {#if session?.user_id !== 'local'}
-            <SearchItem text="Change password account login"><div class="aha-acts ui-dense"><Button icon={LKey} onclick={showPassword}>Change password</Button></div></SearchItem>
+            <SearchItem text="Change password account login"><div class="aha-acts"><Button icon={LKey} onclick={showPassword}>Change password</Button></div></SearchItem>
             {/if}
-            <SearchItem text="Open Swarm settings user server"><div class="aha-acts ui-dense"><Button icon={LCloud} onclick={() => ui.setSub('settings', 'user')}>Open Swarm settings</Button></div></SearchItem>
+            <SearchItem text="Open Swarm settings user server"><div class="aha-acts"><Button icon={LUserCog} onclick={() => ui.setSub('settings', 'user')}>Open Swarm settings</Button></div></SearchItem>
         </div>
     </ParamGroup>
     {/snippet}</SearchGroup>
@@ -205,21 +212,21 @@
             <SearchItem text="AhaSwarm SwarmUI version commit">
                 <AboutVersions swarmVersion={session?.version ?? '?'} />
             </SearchItem>
-            {#if !pwa.installed && pwa.prompt}
-                <SearchItem text="Install app PWA home screen desktop mobile">
-                    <div class="aha-acts ui-dense"><Button icon={LDownload} onclick={install}>Install AhaSwarm as a PWA</Button></div>
-                </SearchItem>
-            {:else if !pwa.installed}
-                <SearchItem text="Install app PWA browser menu home screen">
-                    <p class="hint">Add AhaSwarm to your home screen from your browser's menu.</p>
-                </SearchItem>
-            {/if}
             <SearchItem text="Source code report bug issue GitHub SwarmUI links">
                 <div class="aha-acts ui-dense">
                     <a class="ctl" href={SOURCE_URL} target="_blank" rel="noopener noreferrer"><Icon icon={LExternalLink} />Source</a>
                     <a class="ctl" href={ISSUE_URL} target="_blank" rel="noopener noreferrer"><Icon icon={LBug} />Report an issue</a>
                 </div>
             </SearchItem>
+            {#if !pwa.installed && pwa.prompt}
+                <SearchItem text="Install app PWA home screen desktop mobile">
+                    <div class="aha-acts"><Button icon={LDownload} onclick={install}>Install AhaSwarm as a PWA</Button></div>
+                </SearchItem>
+            {:else if !pwa.installed}
+                <SearchItem text="Install app PWA browser menu home screen">
+                    <p class="hint">Add AhaSwarm to your home screen from your browser's menu.</p>
+                </SearchItem>
+            {/if}
         </div>
     </ParamGroup>
     {/snippet}</SearchGroup>

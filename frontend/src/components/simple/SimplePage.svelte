@@ -164,7 +164,7 @@
                 <div class={formatClass(viewFormat)}>
                     {#each shown as w, i (shownKeys[i])}
                         {@const slash = w.name.lastIndexOf('/')}
-                        <BrowserCard labelFit={labelFit(viewFormat, ui.portrait)} src={w.image ? resolveUrl(w.image) : ''} title={slash >= 0 ? w.name.slice(slash + 1) : w.name}
+                        <BrowserCard format={viewFormat} labelFit={labelFit(viewFormat, ui.portrait)} src={w.image ? resolveUrl(w.image) : ''} title={slash >= 0 ? w.name.slice(slash + 1) : w.name}
                             label={w.name} subtitle={slash >= 0 ? w.name.slice(0, slash) : ''} description={w.description ?? ''}
                             onclick={() => open(w)}
                             ontileclick={(e: MouseEvent) => { if (!(e.target as HTMLElement).closest('button, .desc')) open(w); }} />
@@ -222,14 +222,9 @@
     .bar { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-bottom: var(--space-2); }
     .search { width: 240px; }
     .sel { width: 170px; }
-    @media (max-width: 768px) {
-        .bar { display: flex; flex-wrap: nowrap; gap: var(--space-1); overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
-        .search { flex: 0 0 8.5rem; width: auto; min-width: 8.5rem; }
-        .sel { flex: 0 0 7.5rem; width: auto; min-width: 7.5rem; }
-        .bar { flex-wrap: wrap; overflow: visible; }
-        .search { flex: 1 1 0; min-width: 0; }
-        .sel { flex: 1 1 7.5rem; }
-    }
+    :global(:where(:root[data-mobile])) .bar { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+    :global(:where(:root[data-mobile])) .search { flex: 1 1 0; width: auto; min-width: 0; }
+    :global(:where(:root[data-mobile])) .sel { flex: 1 1 7.5rem; width: auto; min-width: 7.5rem; }
     .run { flex: 1; min-height: 0; display: flex; }
     .inputs { flex: 0 0 380px; min-width: 0; display: flex; flex-direction: column; background: var(--param-panel-bg); padding: var(--param-gutter) 0 var(--param-gutter); gap: var(--space-1); container: params / inline-size; }
     .head, .intro, .gen { padding: 0 var(--param-gutter); }
@@ -258,5 +253,6 @@
     .th { width: 72px; flex: none; }
     .media { width: 72px; height: 72px; border-radius: var(--radius-ui); background: var(--color-raised); font-size: 11px; }
     .media.on { outline: 2px solid var(--color-accent); }
-    @media (max-width: 760px) { .run { flex-direction: column; overflow-y: auto; } .inputs { flex: none; } }
+    :global(:where(:root[data-mobile])) .run { flex-direction: column; overflow-y: auto; }
+    :global(:where(:root[data-mobile])) .inputs { flex: none; }
 </style>

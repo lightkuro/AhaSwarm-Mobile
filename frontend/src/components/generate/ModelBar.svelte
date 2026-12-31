@@ -12,6 +12,23 @@
 
     let { rail = false }: { rail?: boolean } = $props();
     const modelOpts = $derived((paramState.models['Stable-Diffusion'] ?? []).map(([name]) => ({ value: cleanModelName(name), label: cleanModelName(name) })));
+    // desktop: the LoRAs stay on one line that scrolls, with a fade while there is more to the right
+    let lorasEl = $state<HTMLDivElement>();
+    let loraFade = $state(false);
+    function syncLoraFade() {
+        const el = lorasEl;
+        loraFade = !rail && !!el && el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    }
+    $effect(() => {
+        const el = lorasEl;
+        if (!el) return;
+        void paramState.loras.length;
+        const ro = new ResizeObserver(syncLoraFade);
+        ro.observe(el);
+        if (el.firstElementChild) ro.observe(el.firstElementChild);
+        queueMicrotask(syncLoraFade);
+        return () => ro.disconnect();
+    });
     const loadModelInfo = lazy(() => import('../models/ModelInfoDialog.svelte'));
     let modelInfo = $state<ModelInfo | null>(null);
     // right-click the model selector: same info modal as the models browser
@@ -48,7 +65,7 @@
             {/each}
         </div>
     {/if}
-    {#if !rail || paramState.loras.length}<div class="loras"><LoraBar add={!rail} /></div>{/if}
+    {#if !rail || paramState.loras.length}<div class="loras" class:fade={loraFade} bind:this={lorasEl} onscroll={syncLoraFade}><LoraBar add={!rail} /></div>{/if}
 </div>
 
 {#if modelInfo}
@@ -61,6 +78,10 @@
     .lbl { white-space: nowrap; font-size: var(--font-size-sm); }
     .chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
     .loras { flex: 1 1 140px; min-width: 0; }
+    .mb:not(.rail) .loras { overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+    .mb:not(.rail) .loras.fade { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+    .mb:not(.rail) .loras > :global(.loras) { flex-wrap: nowrap; }
+    .mb:not(.rail) .loras :global(.lora) { flex: none; max-width: none; }
     .rail { padding: var(--space-1) var(--space-3); }
     .rail .model { flex: 1 1 120px; width: auto; min-width: 0; }
     .rail .chips { flex: 1 1 100%; }

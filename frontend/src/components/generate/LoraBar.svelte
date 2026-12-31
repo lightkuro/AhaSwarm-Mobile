@@ -115,7 +115,7 @@
 
 <style>
     .loras { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-width: 0; }
-    .lora { display: inline-flex; align-items: center; }
+    .lora { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; }
     .tight { max-height: 98px; overflow-y: auto; overscroll-behavior: contain; }
     .pill { display: inline-flex; align-items: center; gap: 6px; height: 36px; min-width: 0; max-width: calc(50% - var(--space-1) / 2); padding: 0 10px; background: var(--color-raised); border-radius: var(--radius-sm); font-size: var(--text-small); color: var(--color-ink); }
     .pill:only-child { max-width: 100%; }

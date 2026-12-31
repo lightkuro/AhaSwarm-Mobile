@@ -2,6 +2,8 @@ import { api, hasPermission, outputPrefix } from '../api/swarm';
 import type { CurrentStatus, GenWSMessage } from '../api/types';
 import { resolveUrl, SwarmApiError, type WSHandle } from '../api/client';
 import { paramState } from './params.svelte';
+import { checkSwarmUpdates } from '../swarmUpdate';
+import { checkAppVersion } from '../pwa.svelte';
 import { ui } from './ui.svelte';
 import { presetState } from './presets.svelte';
 import { userSettings } from './usersettings.svelte';
@@ -31,7 +33,7 @@ function imageSetKey(jobId: number, batchIndex: number, src: string, metadata: s
     }
     return `${jobId}|${p.seed}|${p.variationseed ?? ''}`;
 }
-export function imageSets(outputs: OutputImage[]): OutputImage[][] {
+function imageSets(outputs: OutputImage[]): OutputImage[][] {
     const sets = new Map<string, OutputImage[]>();
     for (const o of outputs) {
         const k = o.set ?? `${o.jobId}|${o.src}`;
@@ -287,6 +289,7 @@ class GenState {
         this.restorePending();
         let polling = false;
         let failMs = 0;
+        let backendKey = '';
         const tick = async () => {
             // one at a time: a stalled poll every 2s fills the browser's per-host connection pool
             if (document.hidden || polling) {
@@ -297,6 +300,13 @@ class GenState {
                 const st = await api.getCurrentStatus();
                 this.applyStatus(st);
                 this.reconcile(st);
+                const b = st.backend_status;
+                const key = `${b?.status ?? ''}|${b?.any_loading ?? ''}|${(st.supported_features ?? []).join(',')}`;
+                if (this.statusError || (backendKey && key !== backendKey)) {
+                    void checkSwarmUpdates(true);
+                    void checkAppVersion(undefined, true);
+                }
+                backendKey = key;
                 this.statusError = null;
                 this.clearUpdating();
                 failMs = 0;
@@ -825,8 +835,8 @@ class GenState {
         if (!on) {
             return;
         }
-        const delay = Math.max(Math.round(parseFloat(`${userSettings.get('generateforeverdelay', '0.1')}`) * 1000) || 0, 1);
-        const minQueue = Math.max(1, parseInt(`${userSettings.get('generateforeverqueuesize', '1')}`) || 1);
+        const delay = Math.max(Math.round(parseFloat(`${userSettings.get('ui.generate.generateforeverdelay', '0.1', 'generateforeverdelay')}`) * 1000) || 0, 1);
+        const minQueue = Math.max(1, parseInt(`${userSettings.get('ui.generate.generateforeverqueuesize', '1', 'generateforeverqueuesize')}`) || 1);
         this.foreverTimer = window.setInterval(() => {
             if (this.running.length >= minQueue || !paramState.loaded) {
                 return;

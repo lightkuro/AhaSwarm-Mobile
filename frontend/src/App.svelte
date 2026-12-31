@@ -9,7 +9,7 @@
     import { ui } from './lib/state/ui.svelte';
     import { paramState } from './lib/state/params.svelte';
     import { gen } from './lib/state/gen.svelte';
-    import { newSession, impersonating, stopImpersonating, getSessionInfo, onSession, SwarmApiError } from './lib/api/client';
+    import { newSession, impersonating, stopImpersonating, getSessionInfo, SwarmApiError } from './lib/api/client';
     import LVenetian from '@lucide/svelte/icons/venetian-mask';
     import { userSettings } from './lib/state/usersettings.svelte';
     import { startSettingsSync } from './lib/state/settingsSync';
@@ -20,6 +20,7 @@
     import { installNavGuard } from './lib/util/navGestures';
     import { checkAppVersion } from './lib/pwa.svelte';
     import { keepTabAwake } from './lib/util/tabLock';
+    import { watchSwarmUpdates, checkSwarmUpdates } from './lib/swarmUpdate';
 
     // pages other than Generate are separate chunks, loaded and mounted on first visit, then kept alive
     const LAZY: Partial<Record<Page, () => Promise<{ default: Component }>>> = {
@@ -51,17 +52,10 @@
     $effect(() => applyMotionMode(ui.settings.motion));
     $effect(() => setAccent(ui.settings.accents[ui.settings.theme] ?? ''));
 
+    watchSwarmUpdates();
     let bootError = $state<string | null>(null);
     let needsLogin = $state(false);
     let booted = $state(false);
-    // classic getSession: a changed server version means this page's API may no longer match
-    let serverVersion: string | null = null;
-    onSession(s => {
-        if (!s.version || serverVersion === s.version) return;
-        const first = serverVersion == null;
-        serverVersion = s.version;
-        if (!first) ui.toast('The server has updated since you opened the page, please refresh.', 'warning', 0);
-    });
 
     async function boot() {
         bootError = null;
@@ -116,11 +110,14 @@
     onMount(() => {
         boot();
         const onHash = () => ui.applyHash();
-        const onVis = () => { if (!document.hidden) void checkAppVersion(); };
+        const onVis = () => { if (!document.hidden) { void checkAppVersion(); void checkSwarmUpdates(); } };
         window.addEventListener('hashchange', onHash);
         window.addEventListener('popstate', onHash);
         window.addEventListener('focus', onVis);
         document.addEventListener('visibilitychange', onVis);
+        window.addEventListener('pageshow', onVis);
+        window.addEventListener('online', onVis);
+        const poll = setInterval(onVis, 180_000);
         const stopNav = installNavGuard();
         void checkAppVersion();
         return () => {
@@ -128,6 +125,9 @@
             window.removeEventListener('popstate', onHash);
             window.removeEventListener('focus', onVis);
             document.removeEventListener('visibilitychange', onVis);
+            window.removeEventListener('pageshow', onVis);
+            window.removeEventListener('online', onVis);
+            clearInterval(poll);
             stopNav();
             stopSync?.();
         };
@@ -202,7 +202,7 @@
 
 <style>
     .app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100%; height: 100dvh; }
-    @media (max-width: 768px) { .app { overscroll-behavior-x: none; } }
+    :global(:where(:root[data-mobile])) .app { overscroll-behavior-x: none; }
     .content { min-height: 0; overflow: hidden; }
     .top { min-width: 0; }
     .imp { display: flex; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); background: var(--color-warning-bg); color: var(--color-warning-fg); font-size: var(--text-ui, 13px); }

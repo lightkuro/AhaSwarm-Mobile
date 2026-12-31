@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { mediaQuery } from '../../lib/util/mediaQuery.svelte';
     import LStar from '@lucide/svelte/icons/star';
     import LCheck from '@lucide/svelte/icons/check';
     import LPlus from '@lucide/svelte/icons/plus';
@@ -24,7 +25,7 @@
     import { fileToDataUrl } from '../../lib/util/metadata';
     import { modelFacts, stripHtml } from '../../lib/util/modelInfo';
     import { getCivitaiMetadata, imageToData, parseCivitaiUrl, searchCivitaiForHash } from '../../lib/util/civitai';
-    import { Button, Dropdown, FormRow, GalleryCard, Icon, ImageInput, KeyValueList, Menu, Modal, TextInput, Textarea, Toggle, copyText, safeUrl, type MenuItem } from '../ui';
+    import { menuGroup, Button, Dropdown, FormRow, GalleryCard, Icon, ImageInput, KeyValueList, Menu, Modal, TextInput, Textarea, Toggle, copyText, safeUrl, type MenuItem } from '../ui';
 
     const PREDICTION_TYPES = [
         { value: '', label: 'Unspecified' },
@@ -83,13 +84,8 @@
     // classic: docs link of the model's class, shared by its compat class
     const docsUrl = $derived(safeUrl(`${paramState.modelClasses[m.architecture ?? '']?.docs_url ?? ''}`));
     // stacked (mobile) layout: "set as refiner" moves into more
-    let stacked = $state(typeof matchMedia === 'function' && matchMedia('(max-width: 560px)').matches);
-    $effect(() => {
-        const mq = matchMedia('(max-width: 560px)');
-        const on = () => (stacked = mq.matches);
-        mq.addEventListener('change', on);
-        return () => mq.removeEventListener('change', on);
-    });
+    const stackedQuery = mediaQuery('(max-width: 560px)');
+    const stacked = $derived(stackedQuery.current);
     const refinerInMore = $derived(stacked && subtype === 'Stable-Diffusion');
     const moreItems = $derived<MenuItem[]>([
         ...(refinerInMore ? [{ label: 'Set as refiner', onselect: setRefiner }] : []),
@@ -97,8 +93,10 @@
         ...(m.trigger_phrase ? [{ label: 'Add trigger', icon: LText, onselect: () => append('prompt', `${m.trigger_phrase}`) }] : []),
         ...(subtype === 'LoRA' ? [{ label: 'Add to prompt', icon: LPlus, onselect: () => append('prompt', `<lora:${name}>`) }] : []),
         ...(canBrowseModelHistory(subtype) ? [{ label: 'Browse in history', icon: LHistory, onselect: () => { browseModelHistory(subtype, m.name); onclose(); } }] : []),
-        ...(docsUrl ? [{ label: 'View model type docs', icon: LExternalLink, onselect: () => window.open(docsUrl, '_blank', 'noopener') }] : []),
-        ...(canEdit ? [{ label: 'View raw header', onselect: () => (viewingHeader = true) }] : []),
+        ...menuGroup('View Details', LExternalLink, [
+            ...(docsUrl ? [{ label: 'View model type docs', icon: LExternalLink, onselect: () => window.open(docsUrl, '_blank', 'noopener') }] : []),
+            ...(canEdit ? [{ label: 'View raw header', onselect: () => (viewingHeader = true) }] : []),
+        ]),
         ...(canManage ? [
             { label: 'Rename', onselect: () => (renaming = true) },
             { label: 'Delete', icon: LTrash2, danger: true, onselect: deleteModel },
@@ -313,11 +311,9 @@
         background: linear-gradient(to top, var(--param-panel-bg) 40%, transparent); }
     :global(.mi-modal > .body) { padding-bottom: 64px; }
     /* phone: the taller buttons wrap to two rows and would sit on the last lines, so they get a place of their own */
-    @media (max-width: 560px) {
-        :global(.mi-modal > footer) { position: static; }
-        :global(.mi-modal > footer)::before { content: none; }
-        :global(.mi-modal > .body) { padding-bottom: var(--space-2); }
-    }
+    :global(:where(:root[data-mobile])) :global(.mi-modal > footer) { position: static; }
+    :global(:where(:root[data-mobile])) :global(.mi-modal > footer)::before { content: none; }
+    :global(:where(:root[data-mobile])) :global(.mi-modal > .body) { padding-bottom: var(--space-2); }
     .desc { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-ink-2); font-size: var(--text-ui); line-height: 1.5; }
     /* stacked: the facts take the full width (their list has no width of its own, so it would shrink to one letter a line) */
     @container (max-width: 560px) { .mi { flex-direction: column; align-items: stretch; } .pv { flex: none; width: 180px; max-width: 100%; margin-inline: auto; } .facts { flex: none; } }

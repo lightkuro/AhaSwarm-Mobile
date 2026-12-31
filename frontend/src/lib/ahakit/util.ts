@@ -1,3 +1,5 @@
+import type { MenuItem } from './types';
+
 let n = 0;
 export const uid = (p = 'ui') => `${p}-${++n}`;
 export const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
@@ -16,7 +18,7 @@ const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:n
 export const focusables = (root: HTMLElement) =>
   Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((e) => e.offsetParent !== null || e === document.activeElement);
 
-export const decimals = (step: number) => (String(step).split('.')[1] || '').length;
+const decimals = (step: number) => (String(step).split('.')[1] || '').length;
 
 export function fitNumber(v: number, step = 0, min = -Infinity, max = Infinity) {
   return clamp(step ? snap(v, step, isFinite(min) ? min : 0) : v, min, max);
@@ -67,6 +69,23 @@ export function rovingKeys(e: KeyboardEvent, root: HTMLElement, selector: string
 export type RectLike = { left: number; top: number; right: number; bottom: number; width: number; height: number };
 export const pointRect = (x: number, y: number, h = 0): RectLike => ({ left: x, right: x, top: y, bottom: y + h, width: 0, height: h });
 
+export function menuGroup(label: string, icon: MenuItem['icon'], items: MenuItem[]): MenuItem[] {
+  if (items.length < 2) return items;
+  return [{ label, icon, items }];
+}
+
+export function menuItemFrom(items: MenuItem[], hit?: HTMLElement | null): MenuItem | undefined {
+  const path = hit?.dataset.path;
+  if (!path) return undefined;
+  let level: MenuItem[] | undefined = items;
+  let item: MenuItem | undefined;
+  for (const part of path.split('.')) {
+    item = level?.[Number(part)];
+    level = item?.items;
+  }
+  return item;
+}
+
 export function placePopover(anchor: Element | RectLike, pop: HTMLElement, side: 'bottom' | 'top' | 'right' = 'bottom', matchWidth = true, align: 'start' | 'center' = 'start') {
   const r = 'getBoundingClientRect' in anchor ? anchor.getBoundingClientRect() : anchor;
   const vw = window.innerWidth, vh = window.innerHeight, m = 8;
@@ -76,7 +95,10 @@ export function placePopover(anchor: Element | RectLike, pop: HTMLElement, side:
   const w = Math.min(Math.max(matchWidth ? r.width : 0, pop.scrollWidth), vw - m * 2);
   if (side === 'right') {
     const h = Math.min(want, vh - m * 2);
-    const left = r.right + w + m <= vw ? r.right : Math.max(m, r.left - w);
+    const parent = 'closest' in anchor ? anchor.closest('.ui-menu')?.getBoundingClientRect() : undefined;
+    const right = parent?.right ?? r.right, start = parent?.left ?? r.left;
+    const fitsRight = right + w + m <= vw;
+    const left = clamp(fitsRight || (start - w < m && vw - right >= start) ? right : start - w, m, Math.max(m, vw - w - m));
     const top = Math.min(Math.max(m, r.top - 4), vh - h - m);
     return `left:${left}px;min-width:${w}px;max-height:${h}px;top:${top}px`;
   }
@@ -117,29 +139,45 @@ export function caretRect(el: HTMLTextAreaElement | HTMLInputElement, pos = el.s
   return pointRect(x, y, lh);
 }
 
-export function longPress(node: HTMLElement, opts: { ms?: number; onlong: (x: number, y: number) => void }) {
-  let o = opts, t: ReturnType<typeof setTimeout> | undefined, sx = 0, sy = 0, fired = 0;
+export function longPress(node: HTMLElement, opts: { ms?: number; onlong: (x: number, y: number) => void; onholdmove?: (x: number, y: number) => void; onholdend?: (x: number, y: number) => void }) {
+  let o = opts, t: ReturnType<typeof setTimeout> | undefined, sx = 0, sy = 0, fired = 0, held = false;
   const start = (e: TouchEvent) => {
+    held = false;
     if (e.touches.length !== 1) return clearTimeout(t);
     const p = e.touches[0];
     (sx = p.clientX), (sy = p.clientY);
     clearTimeout(t);
     t = setTimeout(() => {
       fired = Date.now();
+      held = !!(o.onholdmove || o.onholdend);
       o.onlong(sx, sy);
     }, o.ms ?? 500);
   };
   const move = (e: TouchEvent) => {
     const p = e.touches[0];
-    if (p && Math.hypot(p.clientX - sx, p.clientY - sy) > 10) clearTimeout(t);
+    if (!p) return;
+    if (held) {
+      // keep the page and scrollers still while dragging onto the menu
+      if (e.cancelable) e.preventDefault();
+      o.onholdmove?.(p.clientX, p.clientY);
+      return;
+    }
+    if (Math.hypot(p.clientX - sx, p.clientY - sy) > 10) clearTimeout(t);
   };
   const end = (e: TouchEvent) => {
     clearTimeout(t);
     if (Date.now() - fired < 1500 && e.cancelable) e.preventDefault();
+    if (!held) return;
+    held = false;
+    const p = e.changedTouches[0];
+    if (p) o.onholdend?.(p.clientX, p.clientY);
   };
+  const cancel = () => { clearTimeout(t); held = false; };
   const ctx = (e: Event) => Date.now() - fired < 1500 && e.preventDefault();
-  const on: [string, EventListener][] = [['touchstart', start as EventListener], ['touchmove', move as EventListener], ['touchend', end as EventListener], ['touchcancel', () => clearTimeout(t)], ['contextmenu', ctx]];
-  for (const [k, f] of on) node.addEventListener(k, f, { passive: k !== 'touchend' && k !== 'contextmenu' });
+  const on: [string, EventListener][] = [['touchstart', start as EventListener], ['touchmove', move as EventListener], ['touchend', end as EventListener], ['touchcancel', cancel], ['contextmenu', ctx]];
+  // a hold drag needs a cancelable touchmove
+  const drag = !!(opts.onholdmove || opts.onholdend);
+  for (const [k, f] of on) node.addEventListener(k, f, { passive: k !== 'touchend' && k !== 'contextmenu' && !(drag && k === 'touchmove') });
   return {
     update: (n: typeof opts) => (o = n),
     destroy() {
@@ -303,28 +341,60 @@ export function setAccent(hex: string | null | undefined) {
   }
 }
 
-export function autosizeTextarea(el: HTMLTextAreaElement, opts?: { maxRows?: number; grow?: boolean }): { fit: () => void; destroy: () => void } {
+export function autosizeTextarea(el: HTMLTextAreaElement, opts?: { maxRows?: number; grow?: boolean; resizable?: boolean }): { fit: () => void; destroy: () => void } {
   let width = 0;
+  let manual = 0;
+  let applied = '';
+  let destroyed = false;
+  const captureManual = () => {
+    if (!opts?.resizable || !applied || el.style.height === applied) return false;
+    const h = parseFloat(el.style.height);
+    if (!Number.isFinite(h)) return false;
+    manual = h;
+    applied = el.style.height;
+    return true;
+  };
+  const setOverflow = (ov: string) => {
+    if (!opts?.resizable || el.style.overflowY !== ov) {
+      if (ov) el.style.overflowY = ov;
+      else el.style.removeProperty('overflow-y');
+    }
+  };
   const fit = () => {
-    if (!el.isConnected) return;
+    if (!el.isConnected || (opts?.resizable && !el.getClientRects().length)) return;
+    captureManual();
     const cs = getComputedStyle(el);
     const lh = parseFloat(cs.lineHeight) || 18;
     const border = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
     const extra = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + border;
-    const max = (opts?.maxRows ?? 12) * lh + extra;
     const min = (Number(el.rows) || 1) * lh + extra;
+    const max = Math.max(opts?.resizable ? min : 0, (opts?.maxRows ?? 12) * lh + extra);
     const prev = el.offsetHeight;
     const top = el.scrollTop;
+    const parents: [Element, number][] = [];
+    if (opts?.resizable) {
+      for (let n = el.parentElement; n; n = n.parentElement) {
+        if (n.scrollTop) parents.push([n, n.scrollTop]);
+      }
+    }
     el.style.height = 'auto';
     const h = el.scrollHeight + border;
     let next = Math.max(min, Math.min(h, max));
     if (opts?.grow) next = Math.max(next, prev);
+    if (opts?.resizable && manual) next = Math.max(next, manual);
     el.style.height = `${next}px`;
     const ov = h > next + 1 ? 'auto' : opts?.grow ? '' : 'hidden';
-    if (ov) el.style.overflowY = ov;
-    else el.style.removeProperty('overflow-y');
-    el.scrollTop = top;
+    setOverflow(ov);
+    if (opts?.resizable) applied = el.style.height;
+    el.scrollTop = opts?.resizable && !ov ? 0 : top;
+    for (const [n, y] of parents) {
+      if (n.scrollTop !== y) n.scrollTop = y;
+    }
   };
+  const mutations = opts?.resizable && typeof MutationObserver !== 'undefined' ? new MutationObserver(() => {
+    if (captureManual()) setOverflow(el.scrollHeight > el.clientHeight + 1 ? 'auto' : 'hidden');
+  }) : null;
+  mutations?.observe(el, { attributes: true, attributeFilter: ['style'] });
   el.addEventListener('input', fit);
   const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(([e]) => {
     if (e.contentRect.width !== width) (width = e.contentRect.width), fit();
@@ -333,14 +403,20 @@ export function autosizeTextarea(el: HTMLTextAreaElement, opts?: { maxRows?: num
   const onVis = () => { if (document.visibilityState === 'visible') fit(); };
   document.addEventListener('visibilitychange', onVis);
   fit();
-  requestAnimationFrame(fit);
-  document.fonts?.ready.then(() => { if (el.isConnected) fit(); });
+  requestAnimationFrame(() => { if (!destroyed) fit(); });
+  document.fonts?.ready.then(() => { if (el.isConnected && !destroyed) fit(); });
   return {
     fit,
     destroy() {
+      destroyed = true;
       el.removeEventListener('input', fit);
       ro?.disconnect();
+      mutations?.disconnect();
       document.removeEventListener('visibilitychange', onVis);
+      if (opts?.resizable) {
+        el.style.removeProperty('height');
+        el.style.removeProperty('overflow-y');
+      }
     },
   };
 }
