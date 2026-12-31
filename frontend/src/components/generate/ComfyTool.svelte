@@ -6,7 +6,7 @@
     import LImage from '@lucide/svelte/icons/image';
     import LReplace from '@lucide/svelte/icons/replace';
     import LRefresh from '@lucide/svelte/icons/refresh-cw';
-    import LPlay from '@lucide/svelte/icons/play';
+    import LCheck from '@lucide/svelte/icons/check';
     import LSave from '@lucide/svelte/icons/save';
     import LOpen from '@lucide/svelte/icons/folder-open';
     import LImport from '@lucide/svelte/icons/file-input';
@@ -153,7 +153,7 @@
             objectInfo: await objectInfo(),
             serverParamIds: paramState.baseParamIds(),
             models: (paramState.models['Stable-Diffusion'] ?? []).map(([name]) => cleanModelName(name)),
-            resetBatchSize: `${userSettings.get('resetbatchsizetoone', false)}` === 'true',
+            resetBatchSize: `${userSettings.get('ui.parameters.resetbatchsizetoone', false, 'resetbatchsizetoone')}` === 'true',
             requireSave,
         });
     }
@@ -272,7 +272,7 @@
 
 <div class="comfy" class:full={toolState.comfyFull}>
     <div class="bar">
-        {#if canDirect}<Button variant="primary" icon={LPlay} disabled={!ready} onclick={useThis}>Use This Workflow</Button>{/if}
+        {#if canDirect}<Button variant="primary" icon={LCheck} disabled={!ready} onclick={useThis}>Use This Workflow</Button>{/if}
         {#if canEdit}<Button icon={LSave} disabled={!ready} onclick={async () => { if (canRead) { try { workflows = (await api.comfyListWorkflows()).workflows ?? []; } catch { /* name check is optional */ } } openSave(); }}>Save</Button>{/if}
         {#if canRead}<Button icon={LOpen} onclick={browse}>Browse</Button>{/if}
         {#if canDirect}<Button icon={LImport} disabled={!ready} onclick={importFlow}>Import From Generate Tab</Button>{/if}
@@ -312,7 +312,7 @@
         <Button variant="primary" icon={LSave} disabled={!saveName.trim()} onclick={saveNow}>{replaceName ? 'Replace' : 'Save'}</Button>
     {/snippet}
 </Modal>
-<Modal bind:open={browsing} title="Workflows" size="lg">
+<Modal bind:open={browsing} title="Workflows" size="lg" class="comfy-browse-modal">
     <div class="browse">
         {#if !workflows.length}
             <EmptyState title="No workflows" message="Save one from the editor and it shows up here." />
@@ -335,10 +335,8 @@
     .comfy { display: flex; flex-direction: column; height: 100%; min-height: 0; }
     .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: 0 0 var(--space-1); }
     .gpu { width: 180px; }
-    @media (max-width: 768px) {
-        .bar { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
-        .gpu { width: auto; flex: 0 1 8rem; min-width: 6rem; }
-    }
+    :global(:where(:root[data-mobile])) .bar { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
+    :global(:where(:root[data-mobile])) .gpu { width: auto; flex: 0 1 8rem; min-width: 6rem; }
     .sp { flex: 1; }
     .full { position: fixed; inset: 0; z-index: 30; padding: var(--space-1); background: var(--color-base); }
     .frame { position: relative; flex: 1; min-height: 240px; border-radius: var(--radius-ui); overflow: hidden; background: var(--color-bg); }
@@ -346,5 +344,7 @@
     .state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2);
         background: var(--color-bg); color: var(--color-ink-3); font-size: var(--text-small); }
     .preview { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-    .browse { height: min(60vh, 520px); overflow: auto; }
+    :global(.comfy-browse-modal) { overflow: hidden; }
+    :global(.comfy-browse-modal > .body) { padding: 0; }
+    .browse { height: min(60vh, 520px); overflow: auto; padding: var(--space-2); background: var(--color-base); }
 </style>

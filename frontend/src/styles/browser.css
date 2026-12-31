@@ -6,13 +6,11 @@
 .bf-thumbs.bf-big { --bf-thumb: 200px; }
 .bf-thumbs.bf-small .fname { font-size: 11px; }
 .bf-thumbs.bf-small .ft { -webkit-line-clamp: 1; line-clamp: 1; }
-@media (max-width: 768px) and (orientation: portrait) {
-    .bf-thumbs { grid-template-columns: repeat(3, minmax(0, 1fr)); --bf-thumb: 100%; justify-content: stretch; }
-    .bf-thumbs.bf-small { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    .bf-thumbs.bf-big { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .bf-thumbs .fname, .bf-thumbs.bf-small .fname { font-size: 12px; }
-    .bf-thumbs .ft { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-}
+:where(:root[data-portrait]) .bf-thumbs { grid-template-columns: repeat(3, minmax(0, 1fr)); --bf-thumb: 100%; justify-content: stretch; }
+:where(:root[data-portrait]) .bf-thumbs.bf-small { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+:where(:root[data-portrait]) .bf-thumbs.bf-big { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+:where(:root[data-portrait]) .bf-thumbs .fname, :where(:root[data-portrait]) .bf-thumbs.bf-small .fname { font-size: 12px; }
+:where(:root[data-portrait]) .bf-thumbs .ft { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .bf-cards { grid-template-columns: repeat(auto-fill, minmax(var(--bf-card), 1fr)); justify-content: stretch; --bf-card: 480px; --bf-h: 160px; }
 .bf-cards.bf-small { --bf-card: 352px; --bf-h: 128px; }
@@ -70,7 +68,8 @@
 
 .bf-cards .card-btn > img, .bf-cards .card-btn > video, .bf-thumbs .card-btn > img, .bf-thumbs .card-btn > video { object-fit: var(--bf-fit, contain); }
 
-.bf .tile { position: relative; min-width: 0; }
+.bf .tile { position: relative; min-width: 0; contain: layout style; }
+.ui-vgrid-win.bf .tile { content-visibility: auto; contain-intrinsic-size: auto var(--ui-vgrid-row); }
 .bf .ft { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .bf .fname { display: block; min-width: 0; overflow: hidden;
   font-size: var(--font-size-label); line-height: 16px; color: var(--color-ink-2); margin-top: var(--space-1); }
@@ -84,9 +83,14 @@
 .bf .info .ctl[aria-pressed="true"]:hover:not(:active) { background: var(--color-accent-hover); }
 .bf .info .ctl-danger { background: var(--color-danger); color: var(--color-danger-fg); }
 .bf .info .ctl-danger:hover:not(:active) { background: var(--color-danger-hover); }
+.bf-cards .tile:has(> .info .model-star):where(:hover, :focus-within, :has([aria-pressed="true"]), :has([aria-expanded="true"])) :is(.head, .sub) { padding-right: calc(var(--spacing-ctl) * 2 + 4px); }
+:where(:root[data-mobile]) .bf-cards .tile:has(> .info .model-star) > .info, :where(:root[data-tablet]) .bf-cards .tile:has(> .info .model-star) > .info { flex-direction: column; }
+:where(:root[data-mobile]) .bf-cards .tile:has(> .info .model-star) > .desc, :where(:root[data-tablet]) .bf-cards .tile:has(> .info .model-star) > .desc { padding-right: calc(var(--spacing-ctl) + 2px); }
+:where(:root[data-mobile]) .bf-cards .tile:has(> .info .model-star) :is(.head, .sub), :where(:root[data-tablet]) .bf-cards .tile:has(> .info .model-star) :is(.head, .sub) { padding-right: 0; }
 
 :where(.bf) .tbtn { display: block; width: 100%; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: inherit; cursor: pointer; border-radius: var(--radius-sm); }
-.bf .tbtn:hover .ft, .bf .head.tbtn:hover { text-decoration: underline; color: var(--color-ink); }
+.bf .tbtn:hover .ft, .bf :is(.head, .sub).tbtn:hover,
+.bf .head.tbtn:hover + .sub.tbtn, .bf .head.tbtn:has(+ .sub.tbtn:hover) { text-decoration: underline; color: var(--color-ink); }
 .bf-list .fname.tbtn, .bf-details .fname.tbtn { width: auto; }
 .bf .tbtn:focus-visible { outline: var(--focus-ring); }
 

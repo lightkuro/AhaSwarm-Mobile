@@ -115,6 +115,12 @@ Live progress for the time away is not recoverable; SwarmUI has no way to re-att
 
 The server sends two fractions: `overall_percent`, the share of workflow nodes finished, and `current_percent`, how far the running node is. The first is most of the way there before sampling starts (loading and encoding are most of the nodes) and then stands still, which read as "70% at step 1". So the step count is the progress shown: `trackSteps()` recovers the node's step count from the size of one increment (`1 / delta`), and `slotLabel()` gives `12/28`, or `Starting` before the first step and `Working` between stages. The Queue button, the Generate button, the Output placeholder and the queue row all use it, and the bar under the top bar follows the steps (`slotShown()`). With several images being worked on at once the label is the average of their step progress as a percentage. This applies on desktop too.
 
+## Tablets
+
+`ui.tablet` is a touch device wider than a phone. It gets upstream's desktop layout with swipes (`GeneratePage`): the bottom drawer snaps open or closed, and sideways swipes hide and show the Parameters and Output panels. `ui.bottomOpen` follows the drawer there but means a tab on a phone, so `GeneratePage` clears it when the width crosses over. Upstream styles read the mode from the root (`data-mobile`, `data-tablet`, `data-portrait`) instead of media queries; new phone rules here should too.
+
+The image menu differs by mode: desktop and tablet use upstream's submenus (View, Upscale and Refine, Copy, Open), a phone keeps one list of about nine rows with the rest under More.
+
 ## Queue mode
 
 `ui.settings.queueMode` is `auto` by default (upstream has only `client` and `server`). `client` holds each job in the browser until the one before it ends, so any job can be cancelled on its own. `server` sends them all at once. `auto` is `server` on a touch device (`gen.serverQueue`): iOS suspends the page when the phone locks, and a job held in the browser would never be sent. The server can only interrupt a whole session, so with several jobs on it the single cancel button is disabled (`gen.canCancel()`); alone, a job can be cancelled.
@@ -168,6 +174,6 @@ In-app hash navigation and native undo in the prompt box are left alone.
 
 ## Simple tab
 
-The Simple tab still needs its own mobile overhaul: use the sidebars and their gestures (the `ScreenPanel`s, edge chevrons, and swipes above) for the inputs and the result. Below 760px `SimplePage.svelte` currently stacks the input column above the result and scrolls the page. The workflow-list filter row already scrolls on one line, same as History and Models.
+The Simple tab still needs its own mobile overhaul: use the sidebars and their gestures (the `ScreenPanel`s, edge chevrons, and swipes above) for the inputs and the result. In mobile mode `SimplePage.svelte` currently stacks the input column above the result and scrolls the page. The workflow-list filter row already scrolls on one line, same as History and Models.
 
 Installed as a PWA, the app never writes to the URL: `ui.syncHash()` keeps the hash in `localStorage` instead of pushing history entries (so there is nothing to go back or forward to), and `openExternal()` opens Classic UI in a new tab. Sign in, sign out and impersonate stay in the app (the original SwarmUI `/Login` page is unchanged). `parseHash()` reads the stored hash on boot.

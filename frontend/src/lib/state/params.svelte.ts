@@ -1,10 +1,11 @@
 import { api, hasPermission } from '../api/swarm';
-import type { T2IParam, T2IGroup, ListT2IParamsResponse, ComfyInstallFeature, ParamInstallButton } from '../api/types';
+import { isMediaType, type T2IParam, type T2IGroup, type ListT2IParamsResponse, type ComfyInstallFeature, type ParamInstallButton } from '../api/types';
 import type { ComfyBuilt } from '../util/comfyParams';
 import { load, save } from '../util/storage';
 import { userSettings } from './usersettings.svelte';
+import { noteParamIds } from '../swarmUpdate';
 
-export const PARAMETER_REMAPS: Record<string, string> = {
+const PARAMETER_REMAPS: Record<string, string> = {
     saveintermediateimages: 'outputintermediateimages',
     textvideofps: 'videofps',
     textvideoboomerang: 'videoboomerang',
@@ -12,7 +13,7 @@ export const PARAMETER_REMAPS: Record<string, string> = {
 };
 
 // classic cleanParamName
-export const cleanParamName = (name: string) => name.toLowerCase().replace(/[^a-z]/g, '');
+const cleanParamName = (name: string) => name.toLowerCase().replace(/[^a-z]/g, '');
 
 const roundTo = (v: number, step: number) => Math.round(v / step) * step;
 
@@ -35,7 +36,7 @@ class AspectRatio {
 }
 const sd768 = (w: number, h: number, out: [number, number]) => (w === 768 && h === 512 ? out : null);
 const wan = (w: number, h: number, small: [number, number], big: [number, number]) => (w === 640 && h === 640 ? small : w === 960 && h === 960 ? big : null);
-export const ASPECT_RATIOS = [
+const ASPECT_RATIOS = [
     new AspectRatio('1:1', 512, 512),
     new AspectRatio('4:3', 576, 448),
     new AspectRatio('3:2', 608, 416, (w, h) => sd768(w, h, [768, 512])),
@@ -50,7 +51,7 @@ export const ASPECT_RATIOS = [
 ];
 
 // classic describeAspectRatio-ish label for Custom sizes
-export function describeAspectRatio(w: number, h: number): string {
+function describeAspectRatio(w: number, h: number): string {
     const ratio = w / h;
     let best = 'Custom', diff = 0.02;
     for (const ar of ASPECT_RATIOS) {
@@ -92,11 +93,11 @@ function modelFeatureFlags(m: CurrentModel | null): { add: string[]; remove: str
     return { add, remove };
 }
 
-export const SPECIAL_PARAMS = new Set(['prompt', 'negativeprompt', 'model', 'loras', 'loraweights', 'lorasectionconfinement', 'promptimages', 'promptaudios', 'promptvideos']);
+const SPECIAL_PARAMS = new Set(['prompt', 'negativeprompt', 'model', 'loras', 'loraweights', 'lorasectionconfinement', 'promptimages', 'promptaudios', 'promptvideos']);
 
 const BUILTIN_INSTALL_BUTTONS: ParamInstallButton[] = [
     { group_id: 'controlnet', feature_id: 'controlnetpreprocessors', install_id: 'controlnet_preprocessors', label: 'Install Controlnet Preprocessors', keep_visible: true },
-    { group_id: 'imageprompting', feature_id: 'ipadapter', install_id: 'ipadapter', label: 'Install IP Adapter', keep_visible: false },
+    { group_id: 'imageprompting', feature_id: 'ipadapter', install_id: 'ipadapter', label: 'Install IP Adapter', keep_visible: false, requires_feature: 'model_has_ipadapter' },
     { group_id: 'advancedvideo', feature_id: 'frameinterps', install_id: 'frame_interpolation', label: 'Install Frame Interpolation', keep_visible: true },
 ];
 
@@ -126,15 +127,8 @@ export function defaultFor(p: T2IParam): any {
             return `${p.default}`.toLowerCase() === 'true';
         case 'list':
             return p.default ? `${p.default}`.split(',').map(s => s.trim()).filter(Boolean) : [];
-        case 'image':
-        case 'audio':
-        case 'video':
-        case 'image_list':
-        case 'audio_list':
-        case 'video_list':
-            return null;
         default:
-            return p.default ?? '';
+            return isMediaType(p.type) ? null : p.default ?? '';
     }
 }
 
@@ -265,7 +259,7 @@ class ParamState {
     }
 
     private showsInstallButton(b: ParamInstallButton): boolean {
-        return !this.installDismissed[b.install_id] && this.hasInstallButtonTarget(b);
+        return !this.installDismissed[b.install_id] && this.hasInstallButtonTarget(b) && (!b.requires_feature || this.features.includes(b.requires_feature));
     }
 
     installButtonsFor(groupId: string): ParamInstallButton[] {
@@ -351,12 +345,13 @@ class ParamState {
 
     ingest(data: ListT2IParamsResponse): void {
         let persisted = load<Persisted>('params', { values: {}, toggles: {}, groupToggles: {}, groupOpen: {} });
-        const hours = Number(userSettings.get('parametermemorydurationhours', 6));
+        const hours = Number(userSettings.get('ui.parameters.parametermemorydurationhours', 6, 'parametermemorydurationhours'));
         if (persisted.savedAt && Number.isFinite(hours) && Date.now() - persisted.savedAt > hours * 3600_000) {
             persisted = { values: {}, toggles: {}, groupToggles: {}, groupOpen: persisted.groupOpen ?? {} };
         }
         this.restored = Object.keys(persisted.values ?? {}).length > 0;
         this.raw = data;
+        noteParamIds(data.list.map(p => p.id));
         this.paramEdits = { groups: {}, params: {}, ...(data.param_edits ?? {}) };
         this.models = data.models ?? {};
         this.wildcards = data.wildcards ?? [];
@@ -390,7 +385,7 @@ class ParamState {
         this.toggles = toggles;
         this.groupToggles = groupToggles;
         this.groupOpen = groupOpen;
-        if (this.byId['batchsize'] && `${userSettings.get('resetbatchsizetoone', false)}` === 'true') {
+        if (this.byId['batchsize'] && `${userSettings.get('ui.parameters.resetbatchsizetoone', false, 'resetbatchsizetoone')}` === 'true') {
             this.values['batchsize'] = 1;
         }
         if (this.model && this.byId['model']) {
@@ -542,7 +537,7 @@ class ParamState {
         }
         const values: Record<string, any> = {};
         for (const p of this.params) {
-            if (p.do_not_save || ['image', 'image_list', 'audio', 'audio_list', 'video', 'video_list'].includes(p.type)) {
+            if (p.do_not_save || isMediaType(p.type)) {
                 continue;
             }
             values[p.id] = $state.snapshot(this.values[p.id]);
@@ -810,7 +805,7 @@ class ParamState {
             if (!p || p.nonreusable || (opts.skipSeed && key === 'seed')) {
                 continue;
             }
-            if (['image', 'audio', 'video', 'image_list', 'audio_list', 'video_list'].includes(p.type)) {
+            if (isMediaType(p.type)) {
                 continue;
             }
             this.values[key] = coerce(p, val);
@@ -886,7 +881,7 @@ class ParamState {
         if (!('aspectratio' in metadata) && 'width' in metadata && 'height' in metadata) {
             metadata.aspectratio = 'Custom';
         }
-        const exclude = `${userSettings.get('reuseparamexcludelist', '')}`.split(',').map(cleanParamName).filter(Boolean);
+        const exclude = `${userSettings.get('ui.outputview.reuseparamexcludelist', '', 'reuseparamexcludelist')}`.split(',').map(cleanParamName).filter(Boolean);
         const resetExclude = [...exclude, ...Object.keys(metadata), ...Object.keys(extra).filter(e => e.endsWith('_filename')).map(e => e.slice(0, -'_filename'.length))];
         this.resetToDefaults(resetExclude);
         const applied: string[] = [];
@@ -896,7 +891,7 @@ class ParamState {
             }
             const val = metadata[p.id];
             if (val !== undefined && val !== null && val !== '') {
-                if (['image', 'audio', 'video', 'image_list', 'audio_list', 'video_list'].includes(p.type)) {
+                if (isMediaType(p.type)) {
                     continue;
                 }
                 for (const g of this.groupChain(p.group)) {
@@ -930,7 +925,7 @@ class ParamState {
             if (v == null) {
                 continue;
             }
-            if (p.type === 'image' || p.type === 'video' || p.type === 'audio') {
+            if (isMediaType(p.type) && !p.type.endsWith('_list')) {
                 if (typeof v === 'object') {
                     if (v.filename) {
                         extra[`${p.id}_filename`] = v.filename;
@@ -944,7 +939,7 @@ class ParamState {
                     continue;
                 }
             }
-            if (p.type === 'image_list' || p.type === 'audio_list' || p.type === 'video_list') {
+            if (isMediaType(p.type) && p.type.endsWith('_list')) {
                 if (!Array.isArray(v) || v.length === 0) {
                     continue;
                 }

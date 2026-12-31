@@ -31,6 +31,13 @@ export type SwipeOptions = {
     guardEdge?: boolean;
 };
 
+const owners = new Map<HTMLElement, () => void>();
+
+// drop in-progress swipes without ending them, so a hold can take over the gesture
+export function cancelSwipes() {
+    for (const reset of owners.values()) reset();
+}
+
 function closestScrollable(el: Element | null, axis: 'x' | 'y'): Element | null {
     let n: Element | null = el;
     while (n && n !== document.body) {
@@ -388,6 +395,7 @@ export function swipe(node: HTMLElement, opts: SwipeOptions = {}) {
     node.addEventListener('touchstart', touchStart, touchMoveListen);
     node.addEventListener('touchend', guardEnd, touchMoveListen);
     node.addEventListener('touchcancel', guardEnd, touchMoveListen);
+    owners.set(node, reset);
 
     return {
         update(o: SwipeOptions) {
@@ -399,6 +407,7 @@ export function swipe(node: HTMLElement, opts: SwipeOptions = {}) {
             node.removeEventListener('touchstart', touchStart, listen);
             node.removeEventListener('touchend', guardEnd, listen);
             node.removeEventListener('touchcancel', guardEnd, listen);
+            owners.delete(node);
             reset();
         },
     };

@@ -21,7 +21,7 @@ export const api = {
     openImageFolder: (path: string) => request('OpenImageFolder', { path }),
     deleteImage: (path: string) => request('DeleteImage', { path }),
     toggleImageStarred: (path: string) => request<{ new_state: boolean }>('ToggleImageStarred', { path }),
-    countTokens: (text: string) => request<{ count: number }>('CountTokens', { text, skipPromptSyntax: true }),
+    countTokens: (text: string, enabled?: () => boolean) => request<{ count: number }>('CountTokens', { text, skipPromptSyntax: true }, 0, enabled),
     setStarredModels: (starred: Record<string, string[]>) => request('SetStarredModels', starred),
     setPresetLinks: (links: Record<string, any>) => request('SetPresetLinks', links),
     setParamEdits: (edits: any) => request('SetParamEdits', { edits }),
@@ -118,7 +118,7 @@ export const api = {
         requestWS('GenerateText2ImageWS', input, (m: any) => onMessage(normalizeGenMessage(m))),
 };
 
-export function normalizeGenMessage(m: any): GenWSMessage {
+function normalizeGenMessage(m: any): GenWSMessage {
     if (typeof m?.image === 'string') {
         const { image, batch_index, request_id, metadata, ...rest } = m;
         return { ...rest, image: { image, batch_index: `${batch_index ?? 0}`, request_id, metadata: metadata ?? null } };

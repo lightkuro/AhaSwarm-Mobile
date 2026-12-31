@@ -1,4 +1,5 @@
 import { load, save } from '../util/storage';
+import { MOBILE_MQ } from '../util/mediaQuery.svelte';
 import { api, hasPermission } from '../api/swarm';
 import { canOpenPage, subFromHash, subHash, subPages } from '../nav';
 import { toast as uiToast, dismiss as uiDismiss, THEMES, type ContrastMode, type MotionMode } from '$ahakit';
@@ -89,8 +90,8 @@ function applyRemote(dest: Record<string, any>, incoming: Record<string, any>, l
     return { changed, last: nextLast };
 }
 
-export const MOBILE_MQ = '(max-width: 768px)';
-export const PORTRAIT_MQ = '(max-width: 768px) and (orientation: portrait)';
+const PORTRAIT_MQ = '(max-width: 768px) and (orientation: portrait)';
+const COARSE_MQ = '(pointer: coarse)';
 
 export type Page = 'generate' | 'simple' | 'utilities' | 'history' | 'models' | 'presets' | 'server' | 'settings';
 // Classic-style bottom bar tabs on the Generate page
@@ -107,7 +108,7 @@ export interface OutputOptions {
     switchToCurrent: boolean;
 }
 
-export interface LocalSettings {
+interface LocalSettings {
     showAdvanced: boolean;
     imageFit: 'contain' | 'cover';
     browserFit: 'contain' | 'cover';
@@ -122,6 +123,8 @@ export interface LocalSettings {
     lastCustomAccent: string;
     historyThumbSize: number;
     ctrlEnterGenerates: boolean;
+    promptResize: number;
+    showPromptTokens: boolean;
     // auto: the server keeps the queue on touch devices, the browser elsewhere
     queueMode: 'auto' | 'client' | 'server';
     editorDisable: 'none' | 'refiner' | 'segment' | 'both';
@@ -148,8 +151,10 @@ const defaults: LocalSettings = {
     keepTabAwake: false,
     historyThumbSize: 104,
     ctrlEnterGenerates: true,
+    promptResize: 6,
+    showPromptTokens: true,
     queueMode: 'auto',
-    editorDisable: 'none',
+    editorDisable: 'both',
     skipHighResWarning: false,
     modelPlaceholder: 'icon',
     imageActions: 'overlay',
@@ -222,18 +227,20 @@ class UiState {
     backTo = $state<string | null>(null);
     mobile = $state(typeof matchMedia === 'function' && matchMedia(MOBILE_MQ).matches);
     portrait = $state(typeof matchMedia === 'function' && matchMedia(PORTRAIT_MQ).matches);
+    // touch device wider than a phone: desktop layout with touch gestures
+    tablet = $state(typeof matchMedia === 'function' && !matchMedia(MOBILE_MQ).matches && matchMedia(COARSE_MQ).matches);
     historyPath = $state<string | null>(null);
     historyFilter = $state<string | null>(null);
-    confirmReq = $state<{ title: string; message: string; confirmLabel: string; danger: boolean; size: 'sm' | 'md'; optionLabel?: string; resolve: (ok: boolean, option?: boolean) => void } | null>(null);
+    confirmReq = $state<{ title: string; message: string; confirmLabel: string; danger: boolean; size: 'sm' | 'md'; optionLabel?: string; skipKey?: string; resolve: (ok: boolean, option?: boolean) => void } | null>(null);
     private highResAsking = false;
     // Promise-based confirm modal (AhaKit ConfirmDialog), used instead of window.confirm
-    ask(title: string, message: string, opts: { confirmLabel?: string; danger?: boolean; size?: 'sm' | 'md'; optionLabel?: string } = {}): Promise<boolean> {
+    ask(title: string, message: string, opts: { confirmLabel?: string; danger?: boolean; size?: 'sm' | 'md'; optionLabel?: string; skipKey?: string } = {}): Promise<boolean> {
         return this.askOption(title, message, opts).then(r => r.ok);
     }
-    private askOption(title: string, message: string, opts: { confirmLabel?: string; danger?: boolean; size?: 'sm' | 'md'; optionLabel?: string }): Promise<{ ok: boolean; option: boolean }> {
+    private askOption(title: string, message: string, opts: { confirmLabel?: string; danger?: boolean; size?: 'sm' | 'md'; optionLabel?: string; skipKey?: string }): Promise<{ ok: boolean; option: boolean }> {
         this.confirmReq?.resolve(false);
         return new Promise(resolve => {
-            this.confirmReq = { title, message, confirmLabel: opts.confirmLabel ?? 'Confirm', danger: opts.danger ?? true, size: opts.size ?? 'sm', optionLabel: opts.optionLabel, resolve: (ok, option) => resolve({ ok, option: !!option }) };
+            this.confirmReq = { title, message, confirmLabel: opts.confirmLabel ?? 'Confirm', danger: opts.danger ?? true, size: opts.size ?? 'sm', optionLabel: opts.optionLabel, skipKey: opts.skipKey, resolve: (ok, option) => resolve({ ok, option: !!option }) };
         });
     }
 
@@ -503,10 +510,20 @@ export function afterSettingsLoad(fn: () => void): void {
 export const ui = new UiState();
 ui.applyHash();
 
+// css reads the device mode from the root, so it follows ui instead of repeating media queries
+function syncRootMode() {
+    const root = document.documentElement;
+    root.toggleAttribute('data-mobile', ui.mobile);
+    root.toggleAttribute('data-tablet', ui.tablet);
+    root.toggleAttribute('data-portrait', ui.portrait);
+}
+syncRootMode();
+
 if (typeof matchMedia === 'function') {
     const mq = matchMedia(MOBILE_MQ);
     mq.addEventListener('change', () => {
         ui.mobile = mq.matches;
+        syncRootMode();
         if (!mq.matches) {
             ui.paramsOpen = false;
             ui.batchOpen = false;
@@ -514,8 +531,16 @@ if (typeof matchMedia === 'function') {
             ui.promptSheet = false;
         }
     });
+    const cq = matchMedia(COARSE_MQ);
+    const syncTablet = () => {
+        ui.tablet = !mq.matches && cq.matches;
+        syncRootMode();
+    };
+    mq.addEventListener('change', syncTablet);
+    cq.addEventListener('change', syncTablet);
     const pq = matchMedia(PORTRAIT_MQ);
     pq.addEventListener('change', () => {
         ui.portrait = pq.matches;
+        syncRootMode();
     });
 }

@@ -12,10 +12,9 @@
     import { hasPermission } from '../../lib/api/swarm';
     import { mediaType, parseMetadata } from '../../lib/util/metadata';
     import { ui } from '../../lib/state/ui.svelte';
-    import { deleteImage, toggleStar } from '../../lib/state/actions';
-    import { clearItem, compactMenuItems, imageActionOn, imageMenuItems } from '../../lib/state/imageMenu';
+    import { confirmDelete, deleteImage, toggleStar } from '../../lib/state/actions';
+    import { clearItem, compactMenuItems, imageActionOn, imageMenuItems, imageViewMenu } from '../../lib/state/imageMenu';
     import { compare } from '../../lib/state/compare.svelte';
-    import { userSettings } from '../../lib/state/usersettings.svelte';
     import { typingIn } from '../../lib/util/keys';
     import { eachKeys } from '../../lib/util/eachKeys';
     import { Button, GalleryCard, IconButton, Menu, Popover, SelectionBar, Slider, SwitchRow, Toolbar, multiSelect, type MenuItem } from '../ui';
@@ -101,8 +100,7 @@
     }
     async function bulkDelete(e?: KeyboardEvent | MouseEvent) {
         const n = selOuts.length;
-        const ask = `${userSettings.get('ui.checkifsurebeforedelete', true)}` !== 'false';
-        if (ask && !(e && 'shiftKey' in e && e.shiftKey) && !(await ui.ask(`Delete ${n} image${n === 1 ? '' : 's'}?`, 'Hold shift to bypass.', { confirmLabel: 'Delete' }))) {
+        if (!(await confirmDelete(n, !!(e && 'shiftKey' in e && e.shiftKey)))) {
             return;
         }
         for (const o of selOuts) {
@@ -122,7 +120,7 @@
         ] : []),
         ...(canDelete ? [
             { separator: true },
-            { label: 'Delete', icon: LTrash2, danger: true, disabled: !selected.size, title: 'Deletes the selected images from the server', onselect: () => bulkDelete() },
+            { label: 'Delete', icon: LTrash2, danger: true, disabled: !selected.size, title: 'Deletes the selected images from the server', onselect: (e?: MouseEvent | KeyboardEvent) => bulkDelete(ui.mobile ? undefined : e) },
         ] : []),
         ...(imageActionOn('clearFromBatch') ? [clearItem('batch', selOuts.map(o => o.src), () => setMulti(false))] : []),
     ]));
@@ -131,7 +129,10 @@
     let menuItems = $state<MenuItem[]>([]);
     function openMenu(o: OutputImage, x: number, y: number) {
         menuItems = compactMenuItems([
-            { label: selected.has(o.src) ? 'Deselect' : 'Select', onselect: () => clickOut(o, { ctrlKey: true } as MouseEvent) },
+            ...imageViewMenu([
+                { label: selected.has(o.src) ? 'Deselect' : 'Select', onselect: () => clickOut(o, { ctrlKey: true } as MouseEvent) },
+                ...(ui.mobile ? [] : [{ label: 'Magnify', title: 'Opens this image full screen without selecting it', onselect: () => (ui.fullView = { src: o.src, metadata: o.metadata }) }]),
+            ]),
             { separator: true },
             ...imageMenuItems(o),
             ...(imageActionOn('clearFromBatch') ? [clearItem('batch', [o.src])] : []),
@@ -261,22 +262,18 @@
     .batch > :global(.ui-selbar) { flex: 0 1 auto; }
     .title { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .list { flex: 1; min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; overscroll-behavior-x: none; touch-action: pan-y; padding-bottom: var(--space-2); }
-    @media (max-width: 768px) {
-        .list { padding-bottom: var(--space-6); }
-    }
+    :global(:where(:root[data-mobile])) .list { padding-bottom: var(--space-6); }
     .grid { display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--space-1); padding: var(--space-1) var(--space-2) 0; }
     .grid.sep + .grid.sep { margin-top: var(--space-1); border-top: 1px solid var(--color-hover); padding-top: var(--space-2); }
     .set { flex: 1 0 100%; box-sizing: border-box; display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--space-1);
         padding: var(--space-1); margin: 0 calc(-1 * var(--space-1)); border-radius: var(--radius-ui); background: var(--color-veil); box-shadow: inset 0 0 0 1px var(--color-border); }
     .set + .set { margin-top: var(--space-1); }
-    @media (max-width: 768px) and (orientation: portrait) {
-        .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; }
-        .grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    :global(:where(:root[data-portrait])) .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; }
+    :global(:where(:root[data-portrait])) .grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         /* flex row + absolute image: the card's max-content width is 0 */
-        .set { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-        .grid.cols-2 .set { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .grid :global(.card) { width: 100%; }
-    }
+    :global(:where(:root[data-portrait])) .set { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    :global(:where(:root[data-portrait])) .grid.cols-2 .set { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    :global(:where(:root[data-portrait])) .grid :global(.card) { width: 100%; }
     .hint { margin: 2px 0; padding: 0 var(--space-2); font-size: var(--text-mini, 11px); color: var(--color-ink-3); opacity: 0.7; }
     .opts { display: flex; flex-direction: column; gap: 2px; width: 230px; max-width: 100%; }
     .size { display: flex; flex-direction: column; gap: 1px; padding-left: var(--space-0); margin-bottom: var(--space-1); }

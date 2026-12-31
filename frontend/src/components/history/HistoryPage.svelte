@@ -1,16 +1,16 @@
 <script lang="ts" module>
     import type { HistoryFile as CachedFile } from '../../lib/api/types';
-    const listings = new Map<string, { folders: string[]; files: CachedFile[] }>();
+    const listings = new Map<string, { path: string; folders: string[]; files: CachedFile[] }>();
     let lastPath = '';
 </script>
 
 <script lang="ts">
     import { onMount, tick, untrack } from 'svelte';
-    import LX from '@lucide/svelte/icons/x';
     import LChevronRight from '@lucide/svelte/icons/chevron-right';
     import LImage from '@lucide/svelte/icons/image';
     import LStar from '@lucide/svelte/icons/star';
     import LTrash2 from '@lucide/svelte/icons/trash-2';
+    import LEllipsis from '@lucide/svelte/icons/ellipsis';
     import LTriangleAlert from '@lucide/svelte/icons/triangle-alert';
     import { api, hasPermission, outputPrefix } from '../../lib/api/swarm';
     import type { HistoryFile } from '../../lib/api/types';
@@ -18,18 +18,17 @@
     import { gen } from '../../lib/state/gen.svelte';
     import { ui } from '../../lib/state/ui.svelte';
     import { imgNav } from '../../lib/state/imgNav.svelte';
-    import { confirmAndDelete, deleteImage, toggleStar } from '../../lib/state/actions';
-    import { compactMenuItems, imageActionOn, imageMenuItems } from '../../lib/state/imageMenu';
+    import { confirmAndDelete, confirmDelete, deleteImage, historyPath, onImageDeleted, toggleStar } from '../../lib/state/actions';
+    import { compactMenuItems, imageActionOn, imageMenuItems, imageViewMenu } from '../../lib/state/imageMenu';
     import { compare } from '../../lib/state/compare.svelte';
     import LImages from '@lucide/svelte/icons/images';
-    import { userSettings } from '../../lib/state/usersettings.svelte';
     import { fileName, mediaType } from '../../lib/util/metadata';
-    import { Icon, Breadcrumb, Button, Dropdown, EmptyState, IconButton, LoadMore, Menu, SelectionBar, VirtualGrid, NumberInput, Splitter, TextInput, Toggle, Tree, multiSelect, type KeyValue, type MenuItem, type TreeItem } from '../ui';
-    import { swipe } from '../../lib/util/swipe';
+    import { Icon, Breadcrumb, Button, Dropdown, EmptyState, IconButton, LoadMore, Menu, SelectionBar, VirtualGrid, NumberInput, TextInput, Toggle, multiSelect, type KeyValue, type MenuItem, type TreeItem } from '../ui';
     import { typingIn } from '../../lib/util/keys';
     import FilterMore from '../browser/FilterMore.svelte';
     import { eachKeys } from '../../lib/util/eachKeys';
     import BrowserCard from '../browser/BrowserCard.svelte';
+    import BrowserFolders from '../browser/BrowserFolders.svelte';
     import BrowserSkeleton from '../browser/BrowserSkeleton.svelte';
 
     import { formatOptions, coerceFormat, formatClass, labelFit, formatLayout, isListFormat, loadFormat, saveFormat } from '../../lib/util/browserFormat';
@@ -59,6 +58,7 @@
     let error = $state<string | null>(null);
     let sort = $state(localStorage.getItem('ahaswarm.history.sort') ?? 'Name');
     let reverse = $state(localStorage.getItem('ahaswarm.history.reverse') === 'true');
+    let treeReverse = $state(localStorage.getItem('ahaswarm.history.treeReverse') === 'true');
     const DEPTH_MAX = 10;
     let depth = $state(Number(localStorage.getItem('ahaswarm.history.depth') ?? DEPTH_MAX) || DEPTH_MAX);
     const usedDepth = $derived(ui.settings.hideFolderDepth ? DEPTH_MAX : depth);
@@ -89,9 +89,21 @@
             const res = await api.listImages(at, usedDepth, sort, reverse, filter.trim() || null);
             if (seq !== loadSeq) return;
             folders = (res.folders ?? []).filter(f => !f.includes('/')).sort();
-            files = (res.files ?? []).filter(f => !f.src.endsWith('.html'));
+            const next = (res.files ?? []).filter(f => !f.src.endsWith('.html'));
+            const previous = filesPath === at && files.length ? files : hit?.files ?? [];
+            const same = (x: HistoryFile, y: HistoryFile | undefined) => !!y && x.src === y.src && x.metadata === y.metadata;
+            if (previous.length === next.length && next.every((f, i) => same(f, previous[i]))) {
+                files = previous;
+            }
+            else if (previous.length) {
+                const bySrc = new Map(previous.map(f => [f.src, f]));
+                files = next.map(f => { const old = bySrc.get(f.src); return same(f, old) ? old! : f; });
+            }
+            else {
+                files = next;
+            }
             filesPath = at;
-            listings.set(key, { folders, files });
+            listings.set(key, { path: at, folders, files });
             rememberFolders(path, res.folders ?? []);
             selected = new Set();
             anchor = -1;
@@ -110,6 +122,9 @@
         localStorage.setItem('ahaswarm.history.depth', `${depth}`);
         // load writes files, which this would otherwise track and refetch forever
         untrack(load);
+    });
+    $effect(() => {
+        localStorage.setItem('ahaswarm.history.treeReverse', `${treeReverse}`);
     });
     $effect(() => {
         if (ui.historyPath !== null) {
@@ -163,7 +178,8 @@
         }
     });
     const treeItems = $derived.by((): TreeItem[] => {
-        const build = (p: string): TreeItem[] => (tree[p] ?? []).map(name => {
+        const ordered = (p: string) => treeReverse ? [...(tree[p] ?? [])].reverse() : (tree[p] ?? []);
+        const build = (p: string): TreeItem[] => ordered(p).map(name => {
             const full = p ? `${p}/${name}` : name;
             const kids = tree[full];
             return kids === undefined ? { id: full, label: name, title: full, lazy: true } : { id: full, label: name, title: full, children: build(full) };
@@ -174,7 +190,8 @@
         const p = `${it.id}`;
         const r = await api.listImages(p, 1, 'Name', false, null).catch(() => null);
         rememberFolders(p, r?.folders ?? []);
-        return (tree[p] ?? []).map(name => ({ id: `${p}/${name}`, label: name, title: `${p}/${name}`, lazy: true }));
+        const kids = treeReverse ? [...(tree[p] ?? [])].reverse() : (tree[p] ?? []);
+        return kids.map(name => ({ id: `${p}/${name}`, label: name, title: `${p}/${name}`, lazy: true }));
     }
 
     let multi = $state(false);
@@ -284,7 +301,12 @@
             focusIdx = i;
             return;
         }
-        select(f);
+        if (!multi && gen.current?.src === fullSrc(f)) {
+            ui.fullView = { src: fullSrc(f), metadata: f.metadata }; // classic clickImageInBatch: a second click opens it
+        }
+        else {
+            select(f);
+        }
         focusIdx = i;
     }
     function setMulti(on: boolean) {
@@ -312,13 +334,19 @@
 
     const canStar = $derived(hasPermission('user_star_images') && imageActionOn('star'));
     const canDelete = $derived(hasPermission('user_delete_image') && imageActionOn('delete'));
+    const stars = new WeakMap<HistoryFile, boolean>();
     const isStarredFile = (f: HistoryFile) => {
-        try {
-            return !!JSON.parse(f.metadata ?? '{}')?.is_starred;
+        let starred = stars.get(f);
+        if (starred === undefined) {
+            try {
+                starred = !!JSON.parse(f.metadata ?? '{}')?.is_starred;
+            }
+            catch {
+                starred = false;
+            }
+            stars.set(f, starred);
         }
-        catch {
-            return false;
-        }
+        return starred;
     };
     async function bulkStar(on: boolean) {
         for (const f of selFiles) {
@@ -330,8 +358,7 @@
     }
     async function bulkDelete(e?: KeyboardEvent | MouseEvent) {
         const n = selFiles.length;
-        const ask = `${userSettings.get('ui.checkifsurebeforedelete', true)}` !== 'false';
-        if (ask && !(e && 'shiftKey' in e && e.shiftKey) && !(await ui.ask(`Delete ${n} image${n === 1 ? '' : 's'}?`, 'Hold shift to bypass.', { confirmLabel: 'Delete' }))) {
+        if (!(await confirmDelete(n, !!(e && 'shiftKey' in e && e.shiftKey)))) {
             return;
         }
         for (const f of selFiles) {
@@ -352,7 +379,7 @@
         ] : []),
         ...(canDelete ? [
             { separator: true },
-            { label: 'Delete', icon: LTrash2, danger: true, disabled: !selected.size, title: 'Deletes the selected images from the server', onselect: () => bulkDelete() },
+            { label: 'Delete', icon: LTrash2, danger: true, disabled: !selected.size, title: 'Deletes the selected images from the server', onselect: (e?: MouseEvent | KeyboardEvent) => bulkDelete(ui.mobile ? undefined : e) },
         ] : []),
     ]));
 
@@ -364,20 +391,26 @@
         ctxIndex = i;
         ctxMenu?.openAt(x, y);
     }
+    function withReload(items: MenuItem[]): MenuItem[] {
+        return items.map(it => {
+            if (it.items) return { ...it, items: withReload(it.items) };
+            if (it.separator || !it.onselect) return it;
+            const run = it.onselect;
+            return { ...it, onselect: (e?: MouseEvent | KeyboardEvent) => { void Promise.resolve(run(e)).then(() => { if (!it.danger) void load(); }); } };
+        });
+    }
+
     function histMenuItems(f: HistoryFile): MenuItem[] {
         const src = fullSrc(f);
         return [
-            // phone: a tap already sets the current image, and the menu is opened from History itself
-            ...(ui.mobile ? [] : [{ label: 'Set as Current Image', onselect: () => select(f) }]),
-            { label: selected.has(f.src) ? 'Deselect' : 'Select', onselect: () => clickFile(f, ctxIndex, { ctrlKey: true } as MouseEvent) },
+            // phone: a tap already sets the current image, and a second one opens it full screen
+            ...imageViewMenu([
+                ...(ui.mobile ? [] : [{ label: 'Set as Current Image', icon: LImage, onselect: () => select(f) }]),
+                { label: selected.has(f.src) ? 'Deselect' : 'Select', onselect: () => clickFile(f, ctxIndex, { ctrlKey: true } as MouseEvent) },
+                ...(ui.mobile ? [] : [{ label: 'Magnify', title: 'Opens this image full screen without selecting it', onselect: () => (ui.fullView = { src, metadata: f.metadata }) }]),
+            ]),
             { separator: true },
-            ...imageMenuItems({ src, metadata: f.metadata }, isStarredFile(f), ['viewInHistory']).map(it => {
-                if (it.separator || !it.onselect) {
-                    return it;
-                }
-                const run = it.onselect;
-                return { ...it, onselect: () => { void Promise.resolve(run()).then(() => { if (it.danger) files = files.filter(x => x !== f); else void load(); }); } };
-            }),
+            ...withReload(imageMenuItems({ src, metadata: f.metadata }, isStarredFile(f), ['viewInHistory'])),
         ];
     }
     const ctxItems = $derived<MenuItem[]>(ctxFile ? histMenuItems(ctxFile) : []);
@@ -390,8 +423,8 @@
 
     const crumbs = $derived(path ? path.split('/').filter(Boolean) : []);
     const crumbItems = $derived([{ label: 'Output', title: 'Output root' }, ...crumbs.map(c => ({ label: c, href: '#history' }))].map((c, i, a) => (i < a.length - 1 ? { ...c, href: '#history' } : c)));
-    function fullSrc(f: HistoryFile): string {
-        const prefix = filesPath ? (filesPath.endsWith('/') ? filesPath : filesPath + '/') : '';
+    function fullSrc(f: HistoryFile, base = filesPath): string {
+        const prefix = base ? (base.endsWith('/') ? base : base + '/') : '';
         return `${outputPrefix()}/${prefix}${f.src}`;
     }
     function thumb(f: HistoryFile): string {
@@ -413,10 +446,26 @@
         }
     });
     async function del(f: HistoryFile, e: { shiftKey: boolean }) {
-        if (await confirmAndDelete(fullSrc(f), e.shiftKey)) {
-            files = files.filter(x => x !== f);
-        }
+        await confirmAndDelete(fullSrc(f), e.shiftKey);
     }
+    onMount(() => onImageDeleted(deleted => {
+        const gone = files.filter(f => historyPath(fullSrc(f)) === deleted);
+        if (gone.length) {
+            files = files.filter(f => !gone.includes(f));
+            if (gone.some(f => selected.has(f.src))) {
+                const next = new Set(selected);
+                for (const f of gone) next.delete(f.src);
+                selected = next;
+            }
+        }
+        for (const [key, listing] of listings) {
+            const remaining = listing.files.filter(f => historyPath(fullSrc(f, listing.path)) !== deleted);
+            if (remaining.length !== listing.files.length) {
+                listings.set(key, { ...listing, files: remaining });
+            }
+        }
+    }));
+
     onMount(() => {
         const onKey = (e: KeyboardEvent) => {
             if (e.defaultPrevented || typingIn(e)) {
@@ -436,19 +485,8 @@
     });
 </script>
 
-{#snippet folderTree()}
-    <nav class="tree" aria-label="History folders">
-        <Tree label="History folders" items={treeItems} bind:expanded={openKeys} selected={path} loadChildren={loadFolder}
-            onselect={(it: TreeItem) => { path = `${it.id}`; treeOpen = false; }} />
-    </nav>
-{/snippet}
-
-<div class="page" use:swipe={{ enabled: ui.mobile && !treeOpen, only: 'x', onswipe: (d) => { if (d === 'right') treeOpen = true; } }}>
-<Splitter persistKey="ahaswarm.split.histtree" label="Resize folder tree" defaultSize={200} min={140} max={480} unit="px" collapsible>
-    {#snippet first()}
-    {#if !ui.mobile}{@render folderTree()}{/if}
-    {/snippet}
-    {#snippet second()}
+<BrowserFolders persistKey="ahaswarm.split.histtree" label="History folders" items={treeItems} selected={path} bind:expanded={openKeys} bind:reverse={treeReverse} bind:open={treeOpen} loadChildren={loadFolder}
+    onselect={(it: TreeItem) => { path = `${it.id}`; treeOpen = false; }}>
     <div class="main">
     <div class="top">
         <div class="crumbs">
@@ -483,10 +521,10 @@
             <!-- windowed: only visible rows are mounted -->
             <VirtualGrid items={visFiles} key={(f: HistoryFile, i: number) => visEachKeys[i]} {...layout} class={formatClass(viewFormat)} label="Images">
                 {#snippet item(f: HistoryFile, i: number)}
-                    {@const inf = info(f)}
+                    {@const inf = viewFormat.includes('Cards') || viewFormat === 'Details List' ? info(f) : null}
                     <div class="cell" data-hist-i={i}>
-                    <BrowserCard thumb={0} labelFit={labelFit(viewFormat, ui.portrait)} src={thumb(f)} alt={fileName(f.src)} title={fileName(f.src)} label={ui.portrait && inf.prompt ? inf.prompt : fileName(f.src)} facts={facts(inf)} description={inf.prompt}
-                        cols={[inf.prompt, inf.model, inf.res, inf.seed]}
+                    <BrowserCard format={viewFormat} thumb={0} labelFit={labelFit(viewFormat, ui.portrait)} src={thumb(f)} alt={fileName(f.src)} title={fileName(f.src)} label={ui.portrait ? info(f).prompt || fileName(f.src) : fileName(f.src)} facts={inf && viewFormat.includes('Cards') ? facts(inf) : []} description={inf && viewFormat.includes('Cards') ? inf.prompt : ''}
+                        cols={inf && viewFormat === 'Details List' ? [inf.prompt, inf.model, inf.res, inf.seed] : []}
                         selectable={multi} selecting={multi} checked={selected.has(f.src)} selected={!multi && gen.current?.src === fullSrc(f)}
                         onclick={(e: MouseEvent) => clickFile(f, i, e)}
                         oncheck={(_c: boolean, e: MouseEvent) => clickFile(f, i, { shiftKey: e.shiftKey, ctrlKey: true, metaKey: false } as MouseEvent)}
@@ -498,7 +536,8 @@
                                 {#if isStarredFile(f)}<span class="starred"><Icon icon={LStar} fill="currentColor" title="Starred" /></span>{/if}
                             {:else if !multi}
                                 {#if canStar}<IconButton icon={LStar} fill={isStarredFile(f) ? 'currentColor' : 'none'} label="Star / unstar" onclick={() => toggleStar(fullSrc(f)).then(load)} />{/if}
-                                {#if canDelete}<IconButton icon={LTrash2} label="Delete (Shift: skip confirm)" onclick={(e: MouseEvent) => del(f, e)} />{/if}
+                                <IconButton icon={LEllipsis} label="More actions for {fileName(f.src)}"
+                                    onclick={(e: MouseEvent) => { ctxFile = f; ctxIndex = i; const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); ctxMenu?.openAt(r.left, r.bottom); }} />
                             {/if}
                         {/snippet}
                     </BrowserCard>
@@ -510,30 +549,10 @@
         {/if}
     </div>
     </div>
-    {/snippet}
-</Splitter>
-{#if ui.mobile && treeOpen}
-    <div class="tree-pop" use:swipe={{ enabled: true, only: 'x', onswipe: (d) => { if (d === 'left' || d === 'right') treeOpen = false; } }}>
-        <div class="tree-bar"><span>Folders</span><IconButton icon={LX} label="Close folders" onclick={() => (treeOpen = false)} /></div>
-        {@render folderTree()}
-    </div>
-{/if}
-</div>
+</BrowserFolders>
 
 <style>
-    .page { position: relative; isolation: isolate; display: flex; height: 100%; min-height: 0; }
-    .tree-pop { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--color-panel); animation: tree-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
-    @keyframes tree-in { from { transform: translateX(-100%); } }
-    .tree-bar { flex: none; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2); }
-    .tree-bar span { flex: 1; font-weight: 600; }
-    .tree-pop .tree { flex: 1; min-height: 0; height: auto; }
-    .tree { height: 100%; overflow: auto; padding: var(--space-1); }
     .main { height: 100%; min-width: 0; display: flex; flex-direction: column; container: hist / inline-size; }
-    @media (max-width: 768px) { .page :global(.ui-splitter > .pane:first-child), .page :global(.ui-splitter > .ui-split-wrap) { display: none; } }
-    @media (max-width: 768px) {
-        .page, .main, .list, .tree { min-width: 0; overflow-x: hidden; overscroll-behavior-x: none; }
-        .list { touch-action: pan-y; }
-    }
     .top { flex: 0 1 auto; min-height: 0; overflow: auto; padding: var(--space-2); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
     .crumbs { flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
     /* one row, never wraps: search and selects shrink first; quick actions stay last at the right */

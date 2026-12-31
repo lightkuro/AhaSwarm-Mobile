@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { mediaQuery } from '../../lib/util/mediaQuery.svelte';
     import LImages from '@lucide/svelte/icons/images';
     import LImage from '@lucide/svelte/icons/image';
     import LUpload from '@lucide/svelte/icons/upload';
@@ -18,6 +19,7 @@
     import { resolveUrl } from '../../lib/api/client';
     import { gen } from '../../lib/state/gen.svelte';
     import { compare, type CompareMode, type ComparePick } from '../../lib/state/compare.svelte';
+    import { ui } from '../../lib/state/ui.svelte';
     import { fileName, fileToDataUrl, mediaType } from '../../lib/util/metadata';
     import { formatMetadataEntries, type MetaEntry } from '../../lib/util/metadataFormat';
     import { attachPanZoom, localPoint, zoomBy, type Pt } from '../../lib/util/viewport';
@@ -33,24 +35,9 @@
         { value: 'single', label: 'Single', icon: LSquare },
     ];
 
-    const mqBar = typeof matchMedia === 'function' ? matchMedia('(max-width: 760px)') : null;
-    const mqSide = typeof matchMedia === 'function' ? matchMedia('(max-width: 900px)') : null;
-    let narrow = $state(mqBar?.matches ?? false);
-    let stackSide = $state(mqSide?.matches ?? false);
-    $effect(() => {
-        const offs: (() => void)[] = [];
-        if (mqBar) {
-            const on = (e: MediaQueryListEvent) => (narrow = e.matches);
-            mqBar.addEventListener('change', on);
-            offs.push(() => mqBar.removeEventListener('change', on));
-        }
-        if (mqSide) {
-            const on = (e: MediaQueryListEvent) => (stackSide = e.matches);
-            mqSide.addEventListener('change', on);
-            offs.push(() => mqSide.removeEventListener('change', on));
-        }
-        return () => offs.forEach(fn => fn());
-    });
+    const sideQuery = mediaQuery('(max-width: 900px)');
+    const narrow = $derived(ui.mobile);
+    const stackSide = $derived(sideQuery.current);
 
     const curOk = $derived(!!gen.current && mediaType(gen.current.src) !== 'audio');
     const slide = $derived(compare.mode === 'slide_horizontal' || compare.mode === 'slide_vertical');

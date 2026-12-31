@@ -5,7 +5,6 @@
 </script>
 
 <script lang="ts">
-    import LX from '@lucide/svelte/icons/x';
     import LCopy from '@lucide/svelte/icons/copy';
     import LFolder from '@lucide/svelte/icons/folder';
     import LInfo from '@lucide/svelte/icons/info';
@@ -18,14 +17,14 @@
     import type { ModelInfo } from '../../lib/api/types';
     import { resolveUrl } from '../../lib/api/client';
     import { cleanModelName, paramState } from '../../lib/state/params.svelte';
-    import { isModelActive, isModelArchCorrect, isModelStarred, modelActionLabel, modelFoldersOf, modelPreviewSrc, toggleModelStar as toggleModelStarShared, useBrowserModel } from '../../lib/state/models';
+    import { isModelActive, modelArchChecker, modelActionLabel, modelFoldersOf, modelPreviewSrc, toggleModelStar as toggleModelStarShared, useBrowserModel } from '../../lib/state/models';
     import { ui } from '../../lib/state/ui.svelte';
     import FilterMore from '../browser/FilterMore.svelte';
     import { presetState } from '../../lib/state/presets.svelte';
     import { untrack } from 'svelte';
-    import { Badge, Button, Dropdown, EmptyState, IconButton, Menu, NumberInput, Splitter, Tabs, Tree, VirtualGrid, TextInput, Toggle, CopyChip, type MenuItem, type TreeItem } from '../ui';
-    import { swipe } from '../../lib/util/swipe';
+    import { Badge, Button, Dropdown, EmptyState, IconButton, Menu, NumberInput, Tabs, VirtualGrid, TextInput, Toggle, CopyChip, type MenuItem, type TreeItem } from '../ui';
     import BrowserCard from '../browser/BrowserCard.svelte';
+    import BrowserFolders from '../browser/BrowserFolders.svelte';
     import BrowserSkeleton from '../browser/BrowserSkeleton.svelte';
     import ModelInfoDialog from './ModelInfoDialog.svelte';
     import WildcardEditModal from './WildcardEditModal.svelte';
@@ -80,7 +79,8 @@
                 cur = next;
             }
         }
-        const build = (p: string): TreeItem[] => [...(kids.get(p) ?? [])].sort().map(name => {
+        const byName = (a: string, b: string) => treeReverse ? b.localeCompare(a) : a.localeCompare(b);
+        const build = (p: string): TreeItem[] => [...(kids.get(p) ?? [])].sort(byName).map(name => {
             const full = p ? `${p}/${name}` : name;
             return { id: full, label: name, title: full, count: counts.get(full), children: kids.has(full) ? build(full) : undefined };
         });
@@ -94,12 +94,22 @@
     }
     let sortBy = $state(localStorage.getItem('ahaswarm.models.sort') ?? 'Name');
     let sortReverse = $state(localStorage.getItem('ahaswarm.models.reverse') === 'true');
+    let treeReverse = $state(localStorage.getItem('ahaswarm.models.treeReverse') === 'true');
     let selected = $state<ModelInfo | null>(null);
     let formats = $state<Record<string, string>>({});
     const format = $derived(formats[subtype] ?? loadFormat(`models.${subtype}`, 'Cards'));
     function setFormat(v: string) { formats[subtype] = v; saveFormat(`models.${subtype}`, v); }
     const viewFormat = $derived(coerceFormat(format, ui.portrait));
     const strip = (h: unknown) => stripHtml(h, true);
+    const descriptions = new WeakMap<ModelInfo, string>();
+    function cachedDescription(m: ModelInfo): string {
+        let d = descriptions.get(m);
+        if (d === undefined) {
+            d = strip(m.description) ? descriptionHtml(m.description) : '';
+            descriptions.set(m, d);
+        }
+        return d;
+    }
     const isCards = $derived(viewFormat.includes('Cards'));
     const layout = $derived(formatLayout(viewFormat, ui.portrait));
 
@@ -143,6 +153,9 @@
         localStorage.setItem('ahaswarm.models.reverse', `${sortReverse}`);
         untrack(() => load(false));
     });
+    $effect(() => {
+        localStorage.setItem('ahaswarm.models.treeReverse', `${treeReverse}`);
+    });
 
     let textRev = $state(0);
     $effect(() => {
@@ -168,10 +181,12 @@
         return files.filter(f => inFolder(f.name) && (!q || (haystacks.get(f.name) ?? '').includes(q)));
     });
 
-    const isStarred = (m: ModelInfo) => isModelStarred(subtype, m);
+    const isStarred = (m: ModelInfo) => starred.has(m.name);
     const toggleModelStar = (m: ModelInfo) => toggleModelStarShared(subtype, m);
 
-    const ordered = $derived([...shown].sort((a, b) => Number(isStarred(b)) - Number(isStarred(a))));
+    const starred = $derived(new Set(presetState.userData?.starred_models?.[subtype] ?? []));
+    const ordered = $derived(starred.size ? [...shown].sort((a, b) => Number(starred.has(b.name)) - Number(starred.has(a.name))) : shown);
+    const archCorrect = $derived(modelArchChecker());
 
     const canEditWc = $derived(subtype === 'Wildcards' && hasPermission('edit_wildcards'));
     const isActive = (m: ModelInfo) => isModelActive(subtype, m);
@@ -237,18 +252,8 @@
     }
 </script>
 
-{#snippet folderTree()}
-    <nav class="tree" aria-label="{rootLabel} folders">
-        <Tree label="{rootLabel} folders" items={treeItems} bind:expanded={openKeys} selected={folder} onselect={(it: TreeItem) => { folder = `${it.id}`; treeOpen = false; }} />
-    </nav>
-{/snippet}
-
-<div class="page" use:swipe={{ enabled: ui.mobile && !treeOpen, only: 'x', onswipe: (d) => { if (d === 'right') treeOpen = true; } }}>
-<Splitter persistKey="ahaswarm.split.modeltree" label="Resize folder tree" defaultSize={200} min={140} max={480} unit="px" collapsible>
-    {#snippet first()}
-    {#if !ui.mobile}{@render folderTree()}{/if}
-    {/snippet}
-    {#snippet second()}
+<BrowserFolders persistKey="ahaswarm.split.modeltree" label="{rootLabel} folders" items={treeItems} selected={folder} bind:expanded={openKeys} bind:reverse={treeReverse} bind:open={treeOpen}
+    onselect={(it: TreeItem) => { folder = `${it.id}`; treeOpen = false; }}>
     <div class="main">
     <div class="top">
         {#if !fixedSubtype}<Tabs tabs={SUBTYPES} bind:value={pickedSubtype} label="Model type" />{/if}
@@ -282,13 +287,13 @@
                 <VirtualGrid items={ordered} key={(m: ModelInfo) => m.name} {...layout} class={formatClass(viewFormat)} label={subtype}>
                     {#snippet item(m: ModelInfo)}
                         {@const wc = subtype === 'Wildcards'}
-                        <BrowserCard thumb={isListFormat(viewFormat) ? 96 : layout.rowHeight * 2} labelFit={labelFit(viewFormat, ui.portrait)} src={modelPreviewSrc(m.preview_image || m.image)} placeholder="No preview"
+                        <BrowserCard format={viewFormat} thumb={isListFormat(viewFormat) ? 96 : layout.rowHeight * 2} labelFit={labelFit(viewFormat, ui.portrait)} src={modelPreviewSrc(m.preview_image || m.image)} placeholder="No preview"
                             title={wc ? (m.name.split('/').pop() ?? m.name) : (m.title || clean(m.name.split('/').pop() ?? m.name))}
                             subtitle={wc ? (m.name.includes('/') ? m.name.slice(0, m.name.lastIndexOf('/')) : '') : (m.author ? `by ${m.author}` : '')}
                             facts={isCards && !wc ? modelFacts(m, subtype, viewFormat.startsWith('Small') ? 'small' : 'card') : []}
-                            description={wc ? (isCards ? wildcardPreview(m.raw) : '') : (isCards && strip(m.description) ? descriptionHtml(m.description) : '')} html={!wc}
+                            description={wc ? (isCards ? wildcardPreview(m.raw) : '') : (isCards ? cachedDescription(m) : '')} html={!wc}
                             selected={isActive(m)} onclick={() => use(m)} mark={ui.mobile ? tapMark(m) : null}
-                            dimmed={!wc && subtype !== 'Stable-Diffusion' && !isActive(m) && !m.loaded && !isModelArchCorrect(m)}
+                            dimmed={!wc && subtype !== 'Stable-Diffusion' && !isActive(m) && !m.loaded && !archCorrect(m)}
                             ontitleclick={() => (selected = m)}
                             oncontextmenu={canEditWc ? (e: MouseEvent) => openWcMenu(m, e) : undefined}
                             ontileclick={(e: MouseEvent) => { if (isListFormat(viewFormat) && !(e.target as HTMLElement).closest('button, a, .desc')) use(m); }}>
@@ -307,7 +312,7 @@
                                 {/if}
                             {/snippet}
                             {#snippet overlay()}
-                                <IconButton icon={LStar} fill={isStarred(m) ? 'currentColor' : 'none'} label="{isStarred(m) ? 'Unstar' : 'Star'} {m.name}" pressed={isStarred(m)} onclick={() => toggleModelStar(m)} />
+                                <IconButton class="model-star" icon={LStar} fill={isStarred(m) ? 'currentColor' : 'none'} label="{isStarred(m) ? 'Unstar' : 'Star'} {m.name}" pressed={isStarred(m)} onclick={() => toggleModelStar(m)} />
                                 <IconButton icon={LInfo} label="Details for {m.name}" pressed={selected?.name === m.name} onclick={() => (selected = selected?.name === m.name ? null : m)} />
                             {/snippet}
                         </BrowserCard>
@@ -332,30 +337,10 @@
         {/if}
     </div>
     </div>
-    {/snippet}
-</Splitter>
-{#if ui.mobile && treeOpen}
-    <div class="tree-pop" use:swipe={{ enabled: true, only: 'x', onswipe: (d) => { if (d === 'left' || d === 'right') treeOpen = false; } }}>
-        <div class="tree-bar"><span>Folders</span><IconButton icon={LX} label="Close folders" onclick={() => (treeOpen = false)} /></div>
-        {@render folderTree()}
-    </div>
-{/if}
-</div>
+</BrowserFolders>
 
 <style>
-    .page { position: relative; isolation: isolate; display: flex; height: 100%; min-height: 0; }
-    .tree-pop { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--color-panel); animation: tree-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
-    @keyframes tree-in { from { transform: translateX(-100%); } }
-    .tree-bar { flex: none; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2); }
-    .tree-bar span { flex: 1; font-weight: 600; }
-    .tree-pop .tree { flex: 1; min-height: 0; height: auto; }
-    .tree { height: 100%; overflow: auto; padding: var(--space-1); }
     .main { height: 100%; min-width: 0; display: flex; flex-direction: column; }
-    @media (max-width: 768px) { .page :global(.ui-splitter > .pane:first-child), .page :global(.ui-splitter > .ui-split-wrap) { display: none; } }
-    @media (max-width: 768px) {
-        .page, .main, .list, .tree { min-width: 0; overflow-x: hidden; overscroll-behavior-x: none; }
-        .list { touch-action: pan-y; }
-    }
     .lbl { font-size: var(--text-small); color: var(--color-ink-3); }
     .num { width: 72px; }
     .top { flex: 0 1 auto; min-height: 0; overflow: auto; padding: var(--space-2) var(--space-2) 0; display: flex; flex-direction: column; gap: var(--space-2); }

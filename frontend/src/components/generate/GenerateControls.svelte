@@ -5,7 +5,10 @@
     import { paramState } from '../../lib/state/params.svelte';
     import { toolState } from '../../lib/state/tools.svelte';
     import { hasPermission } from '../../lib/api/swarm';
+    import { ui } from '../../lib/state/ui.svelte';
+    import { cancelSwipes } from '../../lib/util/swipe';
     import { Button, ButtonGroup, Menu, type MenuItem } from '../ui';
+    import { longPress, menuItemFrom } from '$ahakit';
 
     // simple tab runs its own workflow; the button is otherwise the generate-tab control
     type Run = { ready: boolean; busy: boolean; pct: number; go: (force?: boolean) => void; stop: (all?: boolean) => void | Promise<unknown> };
@@ -39,6 +42,53 @@
         ];
     });
 
+    // a hold with a mouse must still click, so only listen on phones and tablets
+    let wrap = $state<HTMLElement>();
+    $effect(() => {
+        const node = wrap?.querySelector<HTMLElement>('.gen-btn');
+        if (!node) return;
+        const h = holdMenu(node);
+        return () => h.destroy();
+    });
+
+    function holdMenu(node: HTMLElement) {
+        let lp: ReturnType<typeof longPress> | undefined;
+        const sync = () => {
+            lp?.destroy();
+            lp = ui.mobile || ui.tablet ? longPress(node, {
+                onlong: () => { cancelSwipes(); genMenuOpen = true; },
+                onholdmove: hoverItem,
+                onholdend: releaseItem,
+            }) : undefined;
+        };
+        sync();
+        return { destroy() { lp?.destroy(); } };
+    }
+
+    // the menu is portalled, so scope hits to its own items by label
+    const ITEM = '[role="menuitem"], [role="menuitemcheckbox"]';
+    const menuItems = () => [...document.querySelectorAll<HTMLElement>('.ui-menu[aria-label="Generate options"]')].flatMap((m) => [...m.querySelectorAll<HTMLElement>(ITEM)]);
+    const itemAt = (x: number, y: number) => {
+        const hit = document.elementFromPoint(x, y)?.closest<HTMLElement>(ITEM);
+        return hit && menuItems().includes(hit) ? hit : null;
+    };
+    function hoverItem(x: number, y: number) {
+        const hit = itemAt(x, y);
+        for (const n of menuItems()) if (n !== hit && document.activeElement === n) n.blur();
+        hit?.focus();
+    }
+    function releaseItem(x: number, y: number) {
+        const hit = itemAt(x, y);
+        const it = menuItemFrom(genItems, hit);
+        if (it?.items?.length && !it.disabled) {
+            hit?.click();
+            return;
+        }
+        if (!it || it.disabled) return;
+        genMenuOpen = false;
+        it.onselect?.();
+    }
+
     function onMain(e: MouseEvent) {
         if (run) {
             if (e.altKey) void Promise.resolve(run.stop()).then(() => run.go(true));
@@ -53,7 +103,7 @@
 </script>
 
 <div class="gc" class:block class:tall role="group" aria-label="Generate controls">
-    <div class="btn">
+    <div class="btn" bind:this={wrap}>
         <ButtonGroup label="Generate">
             <Button variant="danger" icon={LX} iconOnly class="int-btn" size={tall ? 'hero' : 'md'} aria-label="Interrupt" title="Interrupt" disabled={!queued} onclick={() => (run ? run.stop() : gen.interrupt())} />
             {#if canGenerate}

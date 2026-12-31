@@ -184,9 +184,18 @@ export function browseModelHistory(subtype: string, modelName: string): void {
     ui.go('generate', 'history');
 }
 
-export async function confirmAndDelete(src: string, shift = false): Promise<boolean> {
+export async function confirmDelete(count = 1, shift = false): Promise<boolean> {
     const ask = `${userSettings.get('ui.checkifsurebeforedelete', true)}` !== 'false';
-    if (!shift && ask && !(await ui.ask('Delete this image?', 'Hold shift to bypass.', { confirmLabel: 'Delete' }))) {
+    if (!ask || shift) {
+        return true;
+    }
+    const one = count === 1;
+    const body = `${one ? 'The file is' : `All ${count} files are`} permanently deleted from disk. This cannot be undone.`;
+    return ui.ask(one ? 'Delete this image?' : `Delete ${count} images?`, body, { confirmLabel: 'Delete', skipKey: ui.mobile ? undefined : 'Shift' });
+}
+
+export async function confirmAndDelete(src: string, shift = false): Promise<boolean> {
+    if (!(await confirmDelete(1, shift))) {
         return false;
     }
     const behavior = `${userSettings.get('ui.deleteimagebehavior', 'next')}`;
@@ -196,6 +205,15 @@ export async function confirmAndDelete(src: string, shift = false): Promise<bool
         gen.current = gen.ordered[Math.min(behavior === 'next' ? idx : Math.max(0, idx - 1), gen.ordered.length - 1)];
     }
     return ok;
+}
+
+const imageDeletedListeners = new Set<(path: string) => void>();
+
+export function onImageDeleted(fn: (path: string) => void): () => void {
+    imageDeletedListeners.add(fn);
+    return () => {
+        imageDeletedListeners.delete(fn);
+    };
 }
 
 export async function deleteImage(src: string): Promise<boolean> {
@@ -211,6 +229,9 @@ export async function deleteImage(src: string): Promise<boolean> {
         }
         if (ui.fullView?.src === src) {
             ui.fullView = null;
+        }
+        for (const fn of imageDeletedListeners) {
+            fn(path);
         }
         ui.toast('Image deleted.', 'success');
         return true;
